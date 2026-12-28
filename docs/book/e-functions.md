@@ -2,7 +2,7 @@
 
 ![Four sheets with lines of code. One word on each sheet is red.](img/open-e.svg)
 
-**This appendix gives all public functions of version 1.0. The headers in `include/citrogx` are the source, and their comments give all rules.**
+**This appendix covers version 1.0 and the dual-screen API in the source tree. The headers in `include/citrogx` are the source, and their comments give all rules.**
 
 ## The loop of a game
 
@@ -17,6 +17,8 @@ The next table gives the functions that control the renderer and the step.
 | Function | Result |
 |---|---|
 | `start(report, post)` | Allocates the memory and starts the worker. `report` gets lines of text about errors. `post` reserves the VRAM for the effects of Table E.7. Open GSP before this call. |
+| `startDual(report, post)` | Starts both LCDs. Returns false if there is insufficient memory. |
+| `selectScreen(screen)` | Selects `Screen::Top` or `Screen::Bottom` within a step. See [chapter 32](32-interface.md#two-screens). |
 | `stop()` | Waits for the last list, stops the worker and releases the memory. |
 | `stopped()` | True if the GPU does not reply. Do not record a step after that. |
 | `beginStep(pictures)` | Opens a step with 0, 1 or 2 pictures. It waits until the oldest record is free. |
@@ -146,11 +148,12 @@ The functions of this table send data to the CPU. The data is ready some steps l
 |---|---|
 | `askDepth(x, y)` | Asks for the depth of one pixel. |
 | `depthAnswer(question, depth)` | True if the answer is ready. Here, 0 is near and 0xFFFFFF is far. |
-| `readPicture(pixels)` | Copies the picture as 400 columns of 240 RGB565 pixels. |
+| `readPicture(pixels)` | Copies the selected screen as 400 or 320 columns of 240 RGB565 pixels. |
 | `readMarks(pixels, first, columns)` | Copies columns of the depth and the stencil. |
 | `markAt(pixels, column, y)` | The stencil value of one pixel in this copy. |
 | `keepPicture(pixels)` | Stores the full picture as a texture of 512 KiB for later steps. An image with `picture` = `kOwnPicture` reads it. |
-| `capture(pixels)` | Copies the picture on the LCD as BGR, with the bottom row first. |
+| `capture(pixels)` | Copies the top LCD as 400 × 240 BGR pixels, bottom row first. |
+| `captureBottom(pixels)` | Copies the lower LCD as 320 × 240 BGR pixels, bottom row first. Allocate `kBottomCaptureBytes` bytes. |
 
 *Table E.8. Data for the CPU. For `readPicture()`, `readMarks()` and `keepPicture()`, wait until `drawn(step)` is true.*
 

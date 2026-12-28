@@ -51,10 +51,13 @@ struct Views {
     Last entries[8];
     unsigned count, step;
 };
-Views gViews[2][unsigned(Slot::Count)];
+Views gViews[2][2 * unsigned(Slot::Count)]; // Separate camera history for each LCD.
 unsigned gStep;     // Current recording index.
 unsigned gPictures; // Include the open step.
-bool gInStep;
+bool gInStep, gBottom, gInSilhouette;
+unsigned screenWidth() {
+    return gBottom ? device::kBottomWidth : device::kScreenWidth;
+}
 const Surface* gKept;            // Last shallow copy in this step.
 const Zone* gZone;               // Null disables the mask.
 const Surface *gWhole, *gParted; // Cache the original and masked surfaces.
@@ -400,11 +403,11 @@ static u64 gWaitTicks;
 static ProjectionCheck gProjection;
 static float viewportWidth, viewportHeight;
 
-bool start(void (*report)(const char*), bool post) {
+static bool startRenderer(void (*report)(const char*), bool post, bool dual) {
     if (gThread || device::stalled()) {
         return false;
     }
-    if (!device::start(report, post)) {
+    if (!device::start(report, post, dual)) {
         return false;
     }
     gStepMemory = device::linear(kSteps * kStepBytes, 128);
@@ -446,6 +449,14 @@ bool start(void (*report)(const char*), bool post) {
     }
     aptHook(&gHook, onSystem, nullptr);
     return true;
+}
+
+bool start(void (*report)(const char*), bool post) {
+    return startRenderer(report, post, false);
+}
+
+bool startDual(void (*report)(const char*), bool post) {
+    return startRenderer(report, post, true);
 }
 
 bool auditLists() {
@@ -572,6 +583,7 @@ void beginStep(unsigned pictures) {
         return;
     }
     r.empty();
+    gBottom = gInSilhouette = false;
     r.firstPicture = gPictures;
     r.pictures = pictures;
     gPictures += pictures;
@@ -670,8 +682,9 @@ void camera(Slot slot, const Matrix& view, const float projection[4][4]) {
     if (!e) {
         return;
     }
-    Views& current = gViews[gStep & 1][unsigned(slot)];
-    const Views& previous = gViews[(gStep & 1) ^ 1][unsigned(slot)];
+    const unsigned index = unsigned(slot) + (gBottom ? unsigned(Slot::Count) : 0);
+    Views& current = gViews[gStep & 1][index];
+    const Views& previous = gViews[(gStep & 1) ^ 1][index];
     if (current.step != gStep) {
         current.count = 0;
         current.step = gStep;
@@ -787,6 +800,25 @@ void flat(const float projection[4][4]) {
     gWorld = &gUnitWorld;
 }
 
+bool selectScreen(Screen screen) {
+    if (!gInStep || gInSilhouette || screen > Screen::Bottom ||
+        (screen == Screen::Bottom && !device::screen(true).color)) {
+        return false;
+    }
+    if (!record().add<Entry>(screen == Screen::Bottom ? Kind::Bottom : Kind::Top)) {
+        return false;
+    }
+    ++gEyes;
+    gBottom = screen == Screen::Bottom;
+    viewportWidth = float(screenWidth());
+    viewportHeight = device::kScreenHeight;
+    gOrigin[0] = gOrigin[1] = gOrigin[2] = 0;
+    gEyePlace[0] = gEyePlace[1] = gEyePlace[2] = 0;
+    gWorld = &gUnitWorld;
+    zone(nullptr);
+    return true;
+}
+
 void viewport(float x, float y, float width, float height) {
     viewportWidth = width;
     viewportHeight = height;
@@ -804,14 +836,14 @@ void scissor(int x, int y, int width, int height) {
     }
     const auto right = std::int64_t(x) + width;
     const auto bottom = std::int64_t(y) + height;
-    if (width <= 0 || height <= 0 || right <= 0 || bottom <= 0 || x >= int(device::kScreenWidth) ||
+    if (width <= 0 || height <= 0 || right <= 0 || bottom <= 0 || x >= int(screenWidth()) ||
         y >= int(device::kScreenHeight)) {
         e->x = e->y = e->width = e->height = 0;
         return;
     }
-    const int x0 = std::clamp(x, 0, int(device::kScreenWidth) - 1),
+    const int x0 = std::clamp(x, 0, int(screenWidth()) - 1),
               y0 = std::clamp(y, 0, int(device::kScreenHeight) - 1);
-    const int x1 = int(std::min<std::int64_t>(right, device::kScreenWidth)),
+    const int x1 = int(std::min<std::int64_t>(right, screenWidth())),
               y1 = int(std::min<std::int64_t>(bottom, device::kScreenHeight));
     e->x = std::int16_t(x0), e->y = std::int16_t(y0), e->width = std::int16_t(x1 - x0),
     e->height = std::int16_t(y1 - y0);
@@ -1121,7 +1153,7 @@ MovingVertex* mistQuads(const Surface* surface, unsigned count) {
         return nullptr;
     }
     // Group the overlay separately so it never inherits other batched quads.
-    if (gDirectMist || !gFixed.mist || count < 48) {
+    if (gBottom || gDirectMist || !gFixed.mist || count < 48) {
         return quads<MovingVertex>(surface, world(), count);
     }
     auto* v = static_cast<MovingVertex*>(vertexBytes(4 * count * sizeof(MovingVertex)));
@@ -1138,6 +1170,9 @@ bool postReady() {
     return gFixed.glow[device::kGlows - 1];
 }
 void post(const Post& settings) {
+    if (gBottom) {
+        return;
+    }
     // Clamp to the range of a combiner constant. Reject a value that is not a number.
     const auto limit = [](float v, float most) { return v > 0 ? std::min(v, most) : 0.f; };
     Post p = settings;
@@ -1156,7 +1191,7 @@ void post(const Post& settings) {
 }
 
 void copyPicture(Copy copy, float x, float y, float width, float height, bool keep) {
-    if (copy >= Copy::Count || gCopies == kMostCopies || !(width > 0 && height > 0)) {
+    if (gBottom || copy >= Copy::Count || gCopies == kMostCopies || !(width > 0 && height > 0)) {
         return;
     }
     auto* e = record().add<CopyEntry>(Kind::Copy);
@@ -1171,7 +1206,7 @@ void copyPicture(Copy copy, float x, float y, float width, float height, bool ke
 }
 
 void keepPicture(void* pixels) {
-    if (!pixels) {
+    if (gBottom || !pixels) {
         return;
     }
     if (auto* e = record().add<ReadEntry>(Kind::Read)) {
@@ -1184,12 +1219,12 @@ static void clearEntry(std::uint32_t rgba) {
     if (auto* e = record().add<ClearEntry>(Kind::Clear)) {
         e->rgba = rgba;
     }
-    viewport(0, 0, device::kScreenWidth, device::kScreenHeight);
-    scissor(0, 0, device::kScreenWidth, device::kScreenHeight);
+    viewport(0, 0, screenWidth(), device::kScreenHeight);
+    scissor(0, 0, screenWidth(), device::kScreenHeight);
     flat(kUpright);
 }
 void emptyPicture() {
-    clearEntry(record().clear);
+    clearEntry(gBottom ? record().bottomClear : record().clear);
 }
 void emptyPicture(const std::uint8_t (&rgba)[4]) {
     clearEntry(u32(rgba[0]) << 24 | u32(rgba[1]) << 16 | u32(rgba[2]) << 8 | rgba[3]);
@@ -1198,10 +1233,11 @@ static void silhouetteEntry(unsigned number) {
     ++gEyes;
     if (auto* e = record().add<SilhouetteEntry>(Kind::Silhouette)) {
         e->number = std::uint8_t(number);
+        gInSilhouette = number < kSilhouettes;
     }
 }
 void silhouette(unsigned number) {
-    if (number >= kSilhouettes) {
+    if (gBottom || number >= kSilhouettes) {
         return;
     }
     static constexpr native::Look look =
@@ -1215,7 +1251,9 @@ void silhouette(unsigned number) {
     }
 }
 void picture() {
-    silhouetteEntry(kSilhouettes);
+    if (!gBottom) {
+        silhouetteEntry(kSilhouettes);
+    }
 }
 const native::Image* silhouettes() {
     return gFixed.silhouettes;
@@ -1226,9 +1264,9 @@ unsigned askDepth(float x, float y) {
     if (r.questions == kMostDepths) {
         return ~0u;
     }
-    const unsigned column = unsigned(std::clamp(x, 0.f, float(device::kScreenWidth - 1))),
+    const unsigned column = unsigned(std::clamp(x, 0.f, float(screenWidth() - 1))),
                    row = unsigned(std::clamp(y, 0.f, float(device::kScreenHeight - 1)));
-    const unsigned question = device::ask(column, row);
+    const unsigned question = device::ask(column, row, gBottom);
     if (!r.questions++) {
         r.firstQuestion = question;
     }
@@ -1247,8 +1285,8 @@ void readPicture(std::uint16_t* pixels) {
     }
 }
 void readMarks(std::uint32_t* pixels, unsigned firstColumn, unsigned columns) {
-    if (!pixels || !columns || (firstColumn | columns) % 8 || firstColumn >= device::kScreenWidth ||
-        columns > device::kScreenWidth - firstColumn) {
+    if (!pixels || !columns || (firstColumn | columns) % 8 || firstColumn >= screenWidth() ||
+        columns > screenWidth() - firstColumn) {
         return;
     }
     if (auto* e = record().add<ReadEntry>(Kind::Read)) {
@@ -1291,7 +1329,7 @@ bool stopped() {
 }
 
 void clearColor(std::uint32_t rgba) {
-    record().clear = rgba;
+    (gBottom ? record().bottomClear : record().clear) = rgba;
 }
 
 void* mark() {
@@ -1307,13 +1345,23 @@ void rewind(void* mark) {
     record().cut(static_cast<Entry**>(mark));
     gQuadEntry = nullptr;
     gCopies = 0;
+    gBottom = gInSilhouette = false;
     for (const Entry* e = record().first; e; e = e->next) {
         gCopies += e->kind == Kind::Copy;
+        if (e->kind == Kind::Top || e->kind == Kind::Bottom) {
+            gBottom = e->kind == Kind::Bottom;
+        } else if (e->kind == Kind::Silhouette) {
+            gInSilhouette = static_cast<const SilhouetteEntry*>(e)->number < kSilhouettes;
+        }
     }
 }
 
 bool capture(std::uint8_t* pixels) {
     return pixels && device::capture(pixels);
+}
+
+bool captureBottom(std::uint8_t* pixels) {
+    return pixels && device::capture(pixels, false, true);
 }
 
 Numbers numbers(bool startInterval) {

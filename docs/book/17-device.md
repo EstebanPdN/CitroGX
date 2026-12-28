@@ -70,6 +70,14 @@ With two buffers, the GPU must wait. One buffer is on the screen, and the other 
 
 If the GPU is faster than the LCD, all three buffers become full. Then the transfer waits for the next refresh. This is the only wait in the queue, and it keeps the GPU at 60 pictures each second.
 
+## Two transfers for one picture
+
+With `startDual()`, each of the three slots holds one buffer for each LCD. The first transfer reserves a slot. The second transfer uses that slot, even if no other slot is free. Only the second completion makes the pair ready. At the top LCD refresh, the device requests both buffer changes together. It keeps the previous pair until GSP accepts both requests.
+
+The bottom target has 320 rows of 256 texels. Color and depth each need 327,680 bytes. Each BGR buffer needs 320 × 240 × 3 bytes. The total increase is 1,346,560 bytes (1,315 KiB). The device keeps the last displayed buffer of each LCD when it stops. A later top-only run can advance the upper ring independently.
+
+The counters in `numbers()` count one picture per pair. The transfer time includes both transfers.
+
 ## The time of a picture
 
 The device reads the system clock at the start and at the end of each job. The function `numbers()` gives the sums for the picture that is on the screen. The next table gives the times.

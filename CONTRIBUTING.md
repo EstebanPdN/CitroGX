@@ -5,7 +5,7 @@
 1. Reproduce the fault with generated data.
 2. Add a test that fails on the current version.
 3. Move the common part of the correction into CitroGX. Keep game formats, paths and special cases in the port.
-4. Run the tests on a computer. Build the four examples for the 3DS.
+4. Run the tests on a computer. Build the five examples for the 3DS.
 5. Examine the draw in the example and in the port.
 6. Update the comment in the public header, the book and the changelog.
 
@@ -19,7 +19,7 @@ The tests use a C++20 compiler, CMake, Ninja, Python 3.9 or later, and picasso f
 cmake -S . -B build/tests -G Ninja -DCITROGX_HOST_TESTS=ON
 cmake --build build/tests
 ctest --test-dir build/tests --output-on-failure
-# With picasso, also check the four examples and invalid inputs.
+# With picasso, also check the five examples and invalid inputs.
 python3 -IB tests/examples.py build/tests/host
 ```
 
@@ -28,8 +28,9 @@ python3 -IB tests/examples.py build/tests/host
 | `contracts` | Memory of a step, matrices, texture formats and register words |
 | `shaders` | The paths through the vertex programs, and programs with a fault |
 | `pictures` | Pixels of pictures from the software PICA200 |
+| `dual` | LCD pairs, scissor edges, color and depth reads, allocation failure and restart |
 
-GitHub runs all three test groups, the four host examples and the 3DS build on each push and pull request.
+GitHub runs all four test groups, the five host examples and the 3DS build on each push and pull request.
 
 Write a picture test for each fault that a player can see. Remove the correction and check that the test fails. Restore the correction and check that the test passes.
 
@@ -66,5 +67,5 @@ build/venv/bin/python docs/book/build.py
 2. Increase `native::kVersion` if an old file cannot load. Give the steps to convert it.
 3. Build from a clean copy. Run the tests, and open each example.
 4. Make a tag of the form `v1.0`. Use a third number for corrections.
-5. Attach the book, the four `.3dsx` files and `SHA256SUMS`.
+5. Attach the book, the five `.3dsx` files and `SHA256SUMS`.
 6. Download the files and compare their checksums before you announce the release.

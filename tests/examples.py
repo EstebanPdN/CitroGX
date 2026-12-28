@@ -1,4 +1,4 @@
-"""Run the four host examples and check the output and error paths."""
+"""Run the five host examples and check the output and error paths."""
 
 import struct
 import subprocess
@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as folder:
     if picture.exists():
         sys.exit("Invalid arguments produced a picture.")
     run("triangle", "1", folder, expected=1)
-    for example in ["triangle", "cube", "materials", "effects"]:
+    for example in ["triangle", "cube", "materials", "effects", "dual_screen"]:
         scale = 2 if example == "effects" else 1
         run(example, "2", picture, str(scale), "R")
         with picture.open("rb") as f:

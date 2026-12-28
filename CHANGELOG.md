@@ -1,5 +1,10 @@
 # Changes
 
+## Unreleased
+
+- Add optional 400 × 240 and 320 × 240 output with `startDual()`, `selectScreen()` and `captureBottom()`. The existing `start()` leaves the lower LCD to the application. The native data format stays at version 3.
+- Add the `dual_screen` example with touch input and tests for paired output on the software PICA200.
+
 ## [1.0](https://github.com/EstebanPdN/CitroGX/releases/tag/v1.0) - 2026-12-28
 
 First public release. This edition replaces the original two-example build of 1.0 (`7ea3240`).

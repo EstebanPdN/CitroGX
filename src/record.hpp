@@ -19,7 +19,9 @@ enum class Kind : std::uint8_t {
     Silhouette,
     Mist,
     Post,
-    Clear
+    Clear,
+    Top,
+    Bottom
 };
 
 struct Entry {
@@ -94,7 +96,7 @@ public:
         first = nullptr;
         last_ = &first;
         lost = 0;
-        clear = 0;
+        clear = bottomClear = 0;
         questions = 0;
     }
     // Records grow from the low end, vertices for the GPU from the high end.
@@ -147,7 +149,7 @@ public:
     std::size_t recordSize() const { return std::size_t(low_ - base_); }
 
     Entry* first{};
-    std::uint32_t clear{};
+    std::uint32_t clear{}, bottomClear{};
     unsigned lost{};
     unsigned firstPicture{}, pictures{};
     unsigned firstQuestion{}, questions{}; // About the depth of the finished picture
