@@ -1,0 +1,20 @@
+name: Host tests
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Configure host tests
+        run: cmake -S . -B build-host -DCITROGX_HOST_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+      - name: Build contracts
+        run: cmake --build build-host
+      - name: Test contracts and shader paths
+        run: ctest --test-dir build-host --output-on-failure

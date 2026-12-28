@@ -1,0 +1,58 @@
+cmake_minimum_required(VERSION 3.21)
+project(CitroGX VERSION 1.0.0 LANGUAGES C CXX)
+
+option(CITROGX_HOST_TESTS "Build the host tests only" OFF)
+if(CITROGX_HOST_TESTS)
+    enable_testing()
+    add_executable(contracts tests/contracts.cpp)
+    target_compile_features(contracts PRIVATE cxx_std_20)
+    target_include_directories(contracts PRIVATE include src)
+    add_test(NAME contracts COMMAND contracts)
+    find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME shaders COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/shaders.py")
+    return()
+endif()
+
+if(NOT NINTENDO_3DS OR NOT CTR_PICASSO_EXE)
+    message(FATAL_ERROR "Use the devkitPro 3DS toolchain with picasso. See README.md.")
+endif()
+find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
+set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+add_custom_command(
+    OUTPUT "${shader_dir}/programs.cpp" "${shader_dir}/scene_paths.inc"
+    BYPRODUCTS "${shader_dir}/programs.shbin"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${shader_dir}"
+    COMMAND "${CTR_PICASSO_EXE}" -o "${shader_dir}/programs.shbin"
+            src/shaders/scene.v.pica src/shaders/hand.v.pica
+    COMMAND "${Python3_EXECUTABLE}" -IB tools/scene_paths.py "${shader_dir}"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    DEPENDS src/shaders/scene.v.pica src/shaders/hand.v.pica
+            tools/scene_paths.py tools/pica_shader_paths.py
+    COMMENT "Check and pack the PICA200 vertex programs"
+    VERBATIM
+)
+
+add_library(citrogx STATIC
+    src/device.cpp
+    src/painter.cpp
+    src/program_words.c
+    src/render.cpp
+    src/video.cpp
+    "${shader_dir}/programs.cpp"
+    "${shader_dir}/scene_paths.inc"
+)
+add_library(CitroGX::CitroGX ALIAS citrogx)
+target_compile_features(citrogx PUBLIC cxx_std_20)
+target_include_directories(citrogx PUBLIC include PRIVATE "${shader_dir}")
+target_compile_options(citrogx PRIVATE -Wall -Wextra
+    "$<$<COMPILE_LANGUAGE:CXX>:-fno-rtti;-fno-strict-aliasing>")
+target_link_libraries(citrogx PUBLIC ctru m)
+
+option(CITROGX_EXAMPLE "Build the examples" ${PROJECT_IS_TOP_LEVEL})
+if(CITROGX_EXAMPLE)
+    foreach(example IN ITEMS triangle cube)
+        add_executable(${example} examples/${example}/main.cpp)
+        target_link_libraries(${example} PRIVATE CitroGX::CitroGX)
+        ctr_create_3dsx(${example} NOSMDH)
+    endforeach()
+endif()

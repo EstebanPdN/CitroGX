@@ -1,0 +1,3 @@
+* text=auto eol=lf
+*.pica text
+*.hpp linguist-language=C++
