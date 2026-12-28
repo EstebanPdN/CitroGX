@@ -10,6 +10,19 @@ if(CITROGX_HOST_TESTS)
     add_test(NAME contracts COMMAND contracts)
     find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
     add_test(NAME shaders COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/shaders.py")
+
+    # The picture tests need picasso from devkitPro to assemble the vertex programs.
+    find_program(CITROGX_PICASSO picasso
+        HINTS "$ENV{DEVKITPRO}/tools/bin" "$ENV{HOME}/devkitpro/tools/bin" /opt/devkitpro/tools/bin)
+    if(CITROGX_PICASSO)
+        add_subdirectory(host)
+        add_executable(pictures tests/pictures.cpp)
+        target_include_directories(pictures PRIVATE src)
+        target_link_libraries(pictures PRIVATE citrogx_host)
+        add_test(NAME pictures COMMAND pictures)
+    else()
+        message(STATUS "picasso was not found. This build has no picture tests.")
+    endif()
     return()
 endif()
 
@@ -33,8 +46,12 @@ add_custom_command(
 )
 
 add_library(citrogx STATIC
+    src/bounds.cpp
     src/device.cpp
+    src/geometry.cpp
+    src/material.cpp
     src/painter.cpp
+    src/post.cpp
     src/program_words.c
     src/render.cpp
     src/video.cpp

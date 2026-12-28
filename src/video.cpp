@@ -7,14 +7,16 @@
 #include <atomic>
 #include <iterator>
 
-extern "C" u32 __ctru_linear_heap, __ctru_linear_heap_size;
-
 namespace citrogx {
 namespace {
 
 struct Range {
-    u32 at, end;
+    std::uintptr_t at, end;
 };
+
+std::uintptr_t valueOf(const void* p) {
+    return reinterpret_cast<std::uintptr_t>(p);
+}
 
 // Protect the sorted file ranges and invalidations with gLock.
 LightLock gLock = 1;
@@ -37,9 +39,9 @@ void gone(Range r) {
 }
 
 // With gLock held, find the first range that ends after at.
-unsigned firstBehind(u32 at) {
+unsigned firstBehind(std::uintptr_t at) {
     return unsigned(std::upper_bound(gFiles, gFiles + gFileCount, at,
-                                     [](u32 a, const Range& r) { return a < r.end; }) -
+                                     [](std::uintptr_t a, const Range& r) { return a < r.end; }) -
                     gFiles);
 }
 
@@ -57,11 +59,11 @@ void forget(Range r) {
     gFileCount -= last - first;
 }
 
-bool holdsFile(u32 at, u32 bytes) {
-    if (!bytes || bytes > UINT32_MAX - at) {
+bool holdsFile(std::uintptr_t at, u32 bytes) {
+    if (!bytes || bytes > UINTPTR_MAX - at) {
         return false;
     }
-    const u32 end = at + bytes;
+    const std::uintptr_t end = at + bytes;
     LightLock_Lock(&gLock);
     const unsigned n = firstBehind(at);
     const bool holds = n < gFileCount && gFiles[n].at <= at && end <= gFiles[n].end;
@@ -72,22 +74,22 @@ bool holdsFile(u32 at, u32 bytes) {
 } // namespace
 
 bool inVideoFile(const void* data, unsigned bytes) {
-    return holdsFile(u32(data), bytes);
+    return holdsFile(valueOf(data), bytes);
 }
 unsigned videoFileEpoch() {
     return gFileEpoch;
 }
 
 void fileLoaded(const void* at, std::size_t size) {
-    const u32 offset = u32(at) - __ctru_linear_heap;
-    if (!size || offset >= __ctru_linear_heap_size) {
+    const std::size_t left = device::linearLeft(at);
+    if (!size || !left) {
         return;
     }
-    if (size > __ctru_linear_heap_size - offset) {
+    if (size > left) {
         memoryTaken(at, size);
         return;
     }
-    const Range r{u32(at), u32(at) + u32(size)};
+    const Range r{valueOf(at), valueOf(at) + size};
     LightLock_Lock(&gLock);
     // Join consecutive reads of the same file.
     forget(r);
@@ -106,7 +108,7 @@ void memoryTaken(const void* at, std::size_t size) {
     if (!size) {
         return;
     }
-    const Range r{u32(at), u32(at) + std::min(u32(size), UINT32_MAX - u32(at))};
+    const Range r{valueOf(at), valueOf(at) + std::min<std::uintptr_t>(size, UINTPTR_MAX - valueOf(at))};
     LightLock_Lock(&gLock);
     if (gFileCount && r.at < gFiles[gFileCount - 1].end && r.end > gFiles[0].at) {
         forget(r);
@@ -192,11 +194,11 @@ u32 VideoMemory::take(u32 bytes) {
     return 0;
 }
 
-static unsigned slotOf(u32 from) {
-    return (from >> 4) * 2654435761u >> 21;
+static unsigned slotOf(std::uintptr_t from) {
+    return u32(from >> 4) * 2654435761u >> 21;
 }
 
-VideoMemory::Copy* VideoMemory::find(u32 from) {
+VideoMemory::Copy* VideoMemory::find(std::uintptr_t from) {
     for (unsigned s = slotOf(from);; s = (s + 1) % kSlots) {
         const unsigned n = slot_[s];
         if (!n) {
@@ -316,8 +318,9 @@ u32 VideoMemory::address(const void* p, u32 bytes, bool mesh) {
         return device::physical(p);
     }
     // Include the prefix and padding in the 16-byte transfer range.
-    const u32 from = u32(p) & ~15u, skipped = u32(p) & 15;
-    if (!bytes || bytes > UINT32_MAX - u32(p)) {
+    const std::uintptr_t at = valueOf(p), from = at & ~std::uintptr_t{15};
+    const u32 skipped = u32(at & 15);
+    if (!bytes || bytes > UINTPTR_MAX - at) {
         return device::physical(p);
     }
     bytes += skipped;

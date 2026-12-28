@@ -132,7 +132,8 @@ enum class Primitive : std::uint8_t { Triangles, Strip, Fan, Quads };
 
 // Open GSP first. Return false if initialization fails.
 // Callbacks can run on the worker thread. Copy data before return. Do not reenter the renderer.
-bool start(void (*report)(const char* line) = nullptr);
+// Set post to reserve the VRAM for bloom and corner shade. See post.hpp.
+bool start(void (*report)(const char* line) = nullptr, bool post = false);
 // Report command lists for the next pictures and on a GPU stall. Count is in words.
 void keepLists(void (*sink)(unsigned picture, unsigned part, const std::uint32_t* words,
                             std::size_t count),

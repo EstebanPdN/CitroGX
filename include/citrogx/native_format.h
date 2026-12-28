@@ -14,7 +14,7 @@ constexpr std::uint32_t kTableMagic = 0x4C42544D; // "MTBL"
 constexpr std::uint16_t kVersion = 3;
 constexpr unsigned kGpuAlign = 128; // Byte alignment for file data, vertices, indices and pixels.
 
-// PICA200 TEXUNITn_TYPE values.
+// PICA200 TEXUNITn_TYPE values. The renderer uses the value of L8 and L4 as alpha too.
 enum class PixelFormat : std::uint8_t {
     RGBA8,
     RGB8,

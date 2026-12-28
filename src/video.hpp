@@ -43,18 +43,20 @@ private:
     static constexpr u32 kIdle = 60; // Frames before eviction.
 
     struct Copy {
-        u32 from, bytes, to, room, used;
+        std::uintptr_t from;
+        u32 bytes, to, room, used;
         bool mesh;
     };
     struct Gap {
         u32 at, bytes;
     };
     struct Wish {
-        u32 from, bytes;
+        std::uintptr_t from;
+        u32 bytes;
         bool mesh;
     };
 
-    Copy* find(u32 from);
+    Copy* find(std::uintptr_t from);
     u32 address(const void* p, u32 bytes, bool mesh);
     void remember(unsigned copy);
     void rebuild();

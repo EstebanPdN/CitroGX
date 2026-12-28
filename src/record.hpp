@@ -2,6 +2,7 @@
 #ifndef CITROGX_RECORD_HPP
 #define CITROGX_RECORD_HPP
 
+#include "citrogx/post.hpp"
 #include "citrogx/render.hpp"
 
 namespace citrogx {
@@ -16,7 +17,8 @@ enum class Kind : std::uint8_t {
     Copy,
     Read,
     Silhouette,
-    Mist
+    Mist,
+    Post
 };
 
 struct Entry {
@@ -71,6 +73,9 @@ struct ReadEntry : Entry { // A color read or a range of depth columns.
 struct SilhouetteEntry : Entry {
     std::uint8_t number;
 }; // kSilhouettes: back to the picture
+struct PostEntry : Entry {
+    Post settings;
+};
 
 class Record {
 public:

@@ -1,250 +1,16 @@
-#include "painter.hpp"
+// Command lists, targets and the camera.
+#include "painter_parts.hpp"
 #include "matrix.hpp"
 #include "citrogx/hand.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
-#include <atomic>
 
 namespace citrogx {
-namespace {
-#include "scene_paths.inc"
 
 using namespace native;
 
-// Keep these rows and flags in sync with both vertex programs.
-enum Row : unsigned {
-    R_Palette = 0,
-    R_Projection = 60,
-    R_Texture = 64,
-    R_Fog = 73,
-    R_Low,
-    R_Slope,
-    R_MaterialFixed,
-    R_MaterialVertex,
-    R_Ambient,
-    R_LightPlace0,
-    R_LightColor0,
-    R_LightPlace1,
-    R_LightColor1,
-    R_Pick,
-    R_Movement = R_Pick + 4
-};
-enum Switch : u32 {
-    S_Lit = 1,
-    S_SecondLight = 2,
-    S_Picks = 4,
-    S_FogInAlpha = 8,
-    S_Normals = 16,
-    S_Stretched = 32,
-    S_Unit0 = 64
-};
-enum HandSwitch : u32 { H_Behind = 1, H_More = 2 };
-static_assert(R_Palette + 3 * kGroupMatrices == R_Projection);
-static_assert(kOwnPicture == device::kCopies);
-
-unsigned gCrooked;
-std::atomic<bool> gBlendLevels{};
-constexpr u32 kVideoMemory = 0x18000000; // Base address for vertex and index offsets.
-// Budget in 32-bit words. The first group also uses the surface allowance.
-constexpr std::size_t kSurfaceRoom = 352, kGroupRoom = 4 * 3 * kGroupMatrices + 64;
-constexpr std::size_t kStartRoom = 192; // Fixed state, viewport, scissor and list termination.
-
-constexpr auto kShare = [] { // n / 255
-    std::array<float, 256> t{};
-    for (unsigned i = 0; i < 256; ++i) {
-        t[i] = float(i) / 255.f;
-    }
-    return t;
-}();
-
-// Pass the previous stage through unchanged.
-constexpr u32 kIdle[5]{0x000F000F, 0, 0, 0xFFFFFFFF, 0};
-
-// Read red in place of alpha for single-channel luminance textures.
-u32 greyOperand(u32 source, u32 operand, unsigned greyUnits) {
-    for (unsigned k = 0; k < 3; ++k) {
-        const u32 color = source >> 4 * k & 15, alpha = source >> (16 + 4 * k) & 15;
-        if (color >= 3 && color <= 5 && greyUnits >> (color - 3) & 1) {
-            const u32 o = operand >> 4 * k & 15;
-            if (o == 2 || o == 3) {
-                operand += 2u << 4 * k; // Alpha to red
-            }
-        }
-        if (alpha >= 3 && alpha <= 5 && greyUnits >> (alpha - 3) & 1) {
-            const u32 o = operand >> (12 + 4 * k) & 15;
-            if (o < 2) {
-                operand += 2u << (12 + 4 * k);
-            }
-        }
-    }
-    return operand;
-}
-
-// Use a separate normal transform for nonuniform scale or shear.
-bool uneven(const Matrix& a) {
-    const auto& m = a.m;
-    const auto dot = [&](int i, int j) {
-        return m[0][i] * m[0][j] + m[1][i] * m[1][j] + m[2][i] * m[2][j];
-    };
-    const float x = dot(0, 0), y = dot(1, 1), z = dot(2, 2);
-    const float most = std::max(x, std::max(y, z)), least = std::min(x, std::min(y, z));
-    const float slack = 0.01f * most;
-    return most > 1.02f * least || std::fabs(dot(0, 1)) > slack || std::fabs(dot(1, 2)) > slack ||
-           std::fabs(dot(0, 2)) > slack;
-}
-
-// Face the camera. Mode 2 preserves the local y axis.
-void faceEye(unsigned kind, Matrix& a) {
-    auto& m = a.m;
-    float size[3];
-    for (int c = 0; c < 3; ++c) {
-        size[c] = std::sqrt(m[0][c] * m[0][c] + m[1][c] * m[1][c] + m[2][c] * m[2][c]);
-    }
-    float y[3]{0, 1, 0}, z[3]{0, 0, 1};
-    if (kind == 2 && size[1] > 0) {
-        for (int r = 0; r < 3; ++r) {
-            y[r] = m[r][1] / size[1];
-        }
-        const float l = std::sqrt(y[1] * y[1] + y[2] * y[2]); // z is x cross y
-        z[0] = 0, z[1] = l > 0 ? -y[2] / l : 0, z[2] = l > 0 ? y[1] / l : 1;
-    }
-    for (int r = 0; r < 3; ++r) {
-        m[r][0] = r ? 0 : size[0], m[r][1] = y[r] * size[1], m[r][2] = z[r] * size[2];
-    }
-}
-
-bool plain(const Surface& s) {
-    const Look& look = *s.look;
-    if ((s.channel[0] | s.channel[1]) & ChannelLit || look.flags & LookFogInPrimary) {
-        return false;
-    }
-    for (unsigned u = 0; u < 3; ++u) {
-        if (look.unit[u] == U_None || look.unit[u] == U_FogRamp) {
-            continue;
-        }
-        const Generator g = look.coordinate[u].generator;
-        if (g == Generator::Position || g == Generator::Normal || g == Generator::Light ||
-            g == Generator::Texture2) {
-            return false;
-        }
-    }
-    for (unsigned c = 0; c < 4; ++c) {
-        if (look.select[c] != c && look.select[c] != 4 && look.low[c] != look.high[c]) {
-            return false;
-        }
-    }
-    return true;
-}
-
-// Check both color and alpha before omitting the lighting inputs.
-bool readsRaster(const Look& look) {
-    for (unsigned i = 0; i < look.stageCount; ++i) {
-        const LookStage& stage = look.stage[i];
-        for (unsigned shift : {0u, 16u}) {
-            const unsigned op = stage.combiner >> shift & 15;
-            const unsigned n = !op ? 1 : op == 4 || op >= 8 ? 3 : 2;
-            for (unsigned j = 0; j < n; ++j) {
-                if (!(stage.source >> (shift + 4 * j) & 15)) {
-                    return true;
-                }
-            }
-        }
-    }
-    return !look.stageCount; // A pass-through stage can use the primary color.
-}
-
-// Pack the color read, color write, depth read and depth write masks in byte order.
-u32 accessOf(const Surface& s) {
-    const PixelState& p = s.pixel;
-    const u32 color = p.depth >> 8 & 15;
-    const bool changes = s.marks != Marks::None && s.marks != Marks::Where;
-    const bool writes = p.depth & kWriteDepth || changes;
-    const bool tests =
-        ((p.depth & 1) && (p.depth >> 4 & 7) != u32(Compare::Always)) || s.marks != Marks::None;
-    const auto reads = [](u32 equation, u32 source, u32 destination) {
-        return equation >= 3 || destination || source == 4 || source == 5 || source == 8 ||
-               source == 9 || source == 14;
-    };
-    const u32 b = p.blend;
-    const bool needs = color != 15 || !(p.operation & 0x100) ||
-                       reads(b & 7, b >> 16 & 15, b >> 20 & 15) ||
-                       reads(b >> 8 & 7, b >> 24 & 15, b >> 28);
-    return (color ? (needs ? 15u : 0u) | 15u << 8 : 0u) | (writes || tests ? 3u << 16 : 0u) |
-           (writes ? 3u << 24 : 0u);
-}
-
-// Select the stencil operations for depth test failure and success.
-struct MarkWords {
-    u32 test, operation;
-};
-MarkWords marksOf(const Surface& s) {
-    enum : u32 { Stay = 0, Zero = 1, Replace = 2, More = 3, Less = 4 };
-    const auto words = [](Compare at, u32 bits, u32 value, u32 hidden, u32 seen) {
-        return MarkWords{1u | u32(at) << 4 | bits << 8 | value << 16 | bits << 24,
-                         hidden << 4 | seen << 8};
-    };
-    const u32 bit = 1u << (s.mark & 7);
-    switch (s.marks) {
-    case Marks::Count:
-        return words(Compare::Always, 255, 0, Stay, More);
-    case Marks::Uncount:
-        return words(Compare::NotEqual, 255, 0, Less, Less);
-    case Marks::Set:
-        return words(Compare::Always, bit, bit, Stay, Replace);
-    case Marks::Unset:
-        return words(Compare::Always, bit, 0, Stay, Zero);
-    case Marks::Clear:
-        return words(Compare::NotEqual, bit, 0, Zero, Zero);
-    case Marks::Where:
-        return words(Compare::NotEqual, 255, 0, Stay, Stay);
-    case Marks::Number:
-        return words(Compare::Always, 255, s.mark, Stay, Replace);
-    default:
-        return {0, 0};
-    }
-}
-
-// Reject layouts that would read past the end of a vertex. Allow trailing padding.
-constexpr bool validStride(u32 flags, unsigned stride) {
-    if ((flags & ShapeTexture2) && !(flags & ShapeTexture1)) {
-        return false;
-    }
-    unsigned bytes = 3 * sizeof(float);
-    if (flags & (ShapeNormal | ShapeSkin | ShapeMovement)) {
-        bytes += 4 * sizeof(s16);
-    }
-    if (flags & ShapeTexture0) {
-        bytes += 2 * (flags & ShapeTexture0Float ? sizeof(float) : sizeof(s16));
-    }
-    if (flags & ShapeTexture1) {
-        bytes += (flags & ShapeTexture2 ? 4 : 2) *
-                 (flags & ShapeTexture1Float ? sizeof(float) : sizeof(s16));
-    }
-    if (flags & ShapeColor) {
-        bytes += 4;
-    }
-    return stride >= bytes;
-}
-
-static_assert(validStride(Vertex::kFlags, sizeof(Vertex)));
-static_assert(validStride(PlainVertex::kFlags, sizeof(PlainVertex)));
-static_assert(validStride(MovingVertex::kFlags, sizeof(MovingVertex)));
-static_assert(validStride(MovingVertex2::kFlags, sizeof(MovingVertex2)));
-
-bool validTriangles(const Shape& s, u32 first, u32 count) {
-    return count && count % 3 == 0 && first <= s.indexCount && count <= s.indexCount - first;
-}
-
-} // namespace
-
-unsigned crookedImages() {
-    return gCrooked;
-}
-void blendLevels(bool on) {
-    gBlendLevels = on;
-}
+// ---- Lists ----
 
 // Restore GPU state at each frame boundary, including after a system applet.
 void Painter::start() {
@@ -299,26 +65,36 @@ void Painter::start() {
         std::fill(std::begin(u), std::end(u), kUnknown);
     }
     units_ = bools_ = buffer_ = format_ = entry_ = kUnknown;
-    last_ = nullptr;
     motion_ = 1; // Force the initial upload.
     motion(0);
-    w.one(reg::UnitConfig, 1u << 16, 4); // Flush cached texels before reusing addresses.
+    dropTexels();
 }
 
-// Set the default normal, palette index, UVs and color for the selected slots.
-void Painter::constants(u32 slots) {
-    static constexpr float value[5][2]{
-        {0, 1}, {0, 0}, {0, 1}, {0, 1}, {255, 255}}; // xyz share the first value.
-    for (unsigned n = 1; n < 5; ++n) {
-        if (!(slots >> n & 1)) {
-            continue;
-        }
-        const u32 x = float24(value[n][0]), a = float24(value[n][1]);
-        const u32 v[3]{a << 8 | x >> 16, x << 16 | x >> 8, x << 24 | x};
-        w_->one(reg::FixedIndex, n);
-        w_->run(reg::FixedData, v, 3);
+// Keep the GPU state for the next list.
+void Painter::endList(unsigned copy, const ReadEntry* read) {
+    Words& w = *w_;
+    w.one(reg::PictureFlush, 1);
+    w.one(reg::PictureInvalidate, 1);
+    if (copy == device::kNoCopy) {
+        w.one(reg::EarlyDepthClear, 1);
     }
+    w.finish();
+    count_.part[count_.parts++] = {listStart_,
+                                   std::size_t(w.at() - listStart_),
+                                   copy,
+                                   read ? read->to : nullptr,
+                                   read ? read->first : u16(0),
+                                   read ? read->columns : u16(0)};
+    listStart_ = w.at();
 }
+
+// Discard cached texels. An address can hold new data.
+void Painter::dropTexels() {
+    w_->one(reg::UnitConfig, 1u << 16, 4);
+    last_ = nullptr;
+}
+
+// ---- Targets ----
 
 void Painter::target(const device::Target& t) {
     Words& w = *w_;
@@ -330,14 +106,119 @@ void Painter::target(const device::Target& t) {
     w.one(reg::ColorFormat, t.format);
 }
 
+// Finish the current target before a switch. A later draw can read it as a texture.
+void Painter::drawTo(const device::Target& t) {
+    w_->one(reg::PictureFlush, 1);
+    target(t);
+    dropTexels();
+}
+
+// Draw to all pixels of a small target.
+void Painter::into(const device::Target& t) {
+    drawTo(t);
+    const u32 viewport[4]{float24(t.width / 2.f), float31(2.f / t.width) << 1, float24(t.height / 2.f),
+                          float31(2.f / t.height) << 1};
+    w_->run(reg::ViewportWidth, viewport, 4);
+    w_->one(reg::ViewportPlace, 0);
+    w_->one(reg::ScissorMode, 0);
+}
+
+// Draw one quad over the whole target. Keep the scene camera and the pose cache.
+void Painter::fill(const Surface& s) {
+    static constexpr float identity[4][4]{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
+    static constexpr float step[2]{1, 1};
+    uniforms(R_Projection, 4, identity);
+    surface(s, step, true);
+    switches(false);
+    motion(0);
+    vertices(device::physical(fixed_.screenQuad), Vertex::kFlags, sizeof(Vertex));
+    const Matrix* m = &kUnit;
+    palette(&m, 1);
+    indexed(device::physical(fixed_.quads), 6, false);
+    sendProjection();
+    last_ = nullptr;
+}
+
+// Switch between the screen and a cell of the silhouette atlas. Return the last entry consumed.
+const Entry* Painter::silhouette(const SilhouetteEntry& e) {
+    const bool small = e.number < kSilhouettes;
+    if (small && !first_) { // Reuse silhouettes from the first frame of this step.
+        const Entry* last = &e;
+        while (last->next && !(last->kind == Kind::Silhouette &&
+                               static_cast<const SilhouetteEntry*>(last)->number == kSilhouettes)) {
+            last = last->next;
+        }
+        return last;
+    }
+    if (small && cellX_ < 0) {
+        std::copy(window_, window_ + 4, pictureWindow_), pictureScissor_ = scissor_;
+    }
+    if (small != (cellX_ >= 0)) {
+        drawTo(small ? device::silhouettes() : device::screen());
+    }
+    if (small) {
+        cellX_ = int(e.number & 1) * int(kSilhouetteSize),
+        cellY_ = int(e.number >> 1) * int(kSilhouetteSize);
+        window(0, 0, float(kSilhouetteSize), float(kSilhouetteSize));
+        ScissorEntry whole{};
+        whole.width = whole.height = kSilhouetteSize;
+        clip(whole);
+    } else if (cellX_ >= 0) {
+        cellX_ = -1;
+        window(pictureWindow_[0], pictureWindow_[1], pictureWindow_[2], pictureWindow_[3]);
+        clip(pictureScissor_);
+    }
+    return &e;
+}
+
+// Draw large soft quads to a small layer, then put the layer over the scene.
+void Painter::mist(const BatchEntry& e) {
+    // Reserve the complete pass before switching targets. Each extra quad
+    // batch needs two words for the vertex offset and 30 for the draw.
+    const u32 extra = e.count ? (e.count - 1) / (4 * kQuads) : 0;
+    if (!fixed_.mist || cellX_ >= 0 || window_[0] != 0 || window_[1] != 0 ||
+        window_[2] != device::kScreenWidth || window_[3] != device::kScreenHeight ||
+        !w_->room(3 * kFillRoom + 32 * extra)) {
+        batch(e);
+        return;
+    }
+    into(device::mist());
+    static constexpr auto zero =
+        hand::look({{hand::keep(hand::Fixed), hand::keep(hand::Fixed), hand::Nothing}});
+    static constexpr auto clear = hand::surface(zero, hand::pixels(hand::Opaque, hand::NoDepth));
+    fill(clear);
+
+    // Accumulate source-over into transparent black in the original order.
+    // The field contains premultiplied RGB and the coverage of all layers.
+    Surface fog = *e.surface;
+    fog.pixel.blend = blendWord(Factor::SourceAlpha, Factor::OneMinusSourceAlpha, Factor::One,
+                                Factor::OneMinusSourceAlpha);
+    fog.pixel.depth |= kWriteAlpha;
+    BatchEntry clouds = e;
+    clouds.surface = &fog;
+    batch(clouds);
+
+    drawTo(device::screen());
+    window(0, 0, device::kScreenWidth, device::kScreenHeight);
+    clip(scissor_);
+    static constexpr auto image = hand::look({{hand::keep(hand::Image0), hand::keep(hand::Image0)}});
+    Surface overlay =
+        hand::surface(image, hand::pixels({Factor::One, Factor::OneMinusSourceAlpha}, hand::NoDepth));
+    overlay.image[0] = fixed_.mist;
+    fill(overlay);
+}
+
+// ---- Camera ----
+
+// Set the camera. In an intermediate picture, use the middle of the last two steps.
 void Painter::eye(const Eye& e) {
     const auto(*p)[4] = e.projection;
     float between[4][4];
-    const bool between_ = halfway_ && cellX_ < 0;
+    const bool blends = halfway_ && cellX_ < 0;
     view_ = e.view;
     half_ = kUnit;
-    moving_ = between_ && e.moves && !e.flat;
-    vertexPart_ = moving_ || (between_ && e.flat) ? -0.5f / kMovementOne : 0.f;
+    moving_ = blends && e.moves && !e.flat;
+    vertexPart_ = moving_ || (blends && e.flat) ? -0.5f / kMovementOne : 0.f;
     if (!inverse(e.view, back_)) {
         back_ = kUnit;
     }
@@ -395,60 +276,7 @@ void Painter::sendProjection() {
     uniforms(R_Projection, 4, turned);
 }
 
-void Painter::motion(float part) {
-    if (part == motion_) {
-        return;
-    }
-    motion_ = part;
-    const float row[1][4]{{part, 0, 0, 0}};
-    uniforms(R_Movement, 1, row);
-}
-
-Matrix Painter::inWorld(const Pose& p, unsigned n) const {
-    return moving_ && p.before ? middlePose(p.now[n], p.before[n]) : p.now[n];
-}
-const Matrix* Painter::inFront(const Pose& p, unsigned n, Matrix& spare, bool& odd) {
-    if (p.stamp != stamp_) {
-        p.stamp = stamp_;
-        p.made = used_ + p.count <= kMade ? used_ : ~0u;
-        if (p.made != ~0u) {
-            std::memset(state_.data() + used_, 0, p.count);
-            used_ += p.count;
-        }
-    }
-    u8 none = 0;
-    const bool kept = p.made != ~0u;
-    Matrix& m = kept ? made_[p.made + n] : spare;
-    u8& state = kept ? state_[p.made + n] : none;
-    if (!state) {
-        const bool between = moving_ && p.before;
-        if (p.eye) {
-            m = between   ? middlePose(p.now[n], p.before[n])
-                : moving_ ? product(half_, p.now[n])
-                          : p.now[n];
-        } else {
-            m = between ? product(view_, middlePose(p.now[n], p.before[n])) : product(view_, p.now[n]);
-        }
-        state = p.even && !p.even[n] && uneven(m) ? 3 : 1;
-    }
-    odd |= state == 3;
-    return &m;
-}
-
-void Painter::clipSides() {
-    // Allow two pixels for viewport rounding and edge coverage.
-    auto& side = side_;
-    std::fill_n(side, 4, 1.f);
-    if (cellX_ < 0 && scissor_.width > 0 && scissor_.height > 0 && window_[2] > 0 && window_[3] > 0) {
-        const float left = scissor_.x - window_[0], top = scissor_.y - window_[1];
-        const float dx = 2.f / window_[2], dy = 2.f / window_[3];
-        side[0] -= std::max(0.f, left - 2) * dx;
-        side[1] -= std::max(0.f, window_[2] - left - scissor_.width - 2) * dx;
-        side[2] -= std::max(0.f, window_[3] - top - scissor_.height - 2) * dy;
-        side[3] -= std::max(0.f, top - 2) * dy;
-    }
-}
-
+// Set a viewport from the top left of the screen or of the silhouette cell.
 void Painter::window(float x, float y, float width, float height) {
     if (!(width > 0 && height > 0)) {
         return;
@@ -490,1169 +318,23 @@ void Painter::clip(const ScissorEntry& e) {
     w_->run(reg::ScissorMode, words, 3);
 }
 
-// Switch targets and return the last entry consumed.
-const Entry* Painter::silhouette(const SilhouetteEntry& e) {
-    Words& w = *w_;
-    const bool small = e.number < kSilhouettes;
-    if (small && !first_) { // Reuse silhouettes from the first frame of this step.
-        const Entry* last = &e;
-        while (last->next && !(last->kind == Kind::Silhouette &&
-                               static_cast<const SilhouetteEntry*>(last)->number == kSilhouettes)) {
-            last = last->next;
-        }
-        return last;
-    }
-    if (small && cellX_ < 0) {
-        std::copy(window_, window_ + 4, pictureWindow_), pictureScissor_ = scissor_;
-    }
-    if (small != (cellX_ >= 0)) {
-        w.one(reg::PictureFlush, 1);
-        target(small ? device::silhouettes() : device::screen());
-        if (!small) {
-            w.one(reg::UnitConfig, 1u << 16, 4); // Discard stale texels.
-        }
-        last_ = nullptr;
-    }
-    if (small) {
-        cellX_ = int(e.number & 1) * int(kSilhouetteSize),
-        cellY_ = int(e.number >> 1) * int(kSilhouetteSize);
-        window(0, 0, float(kSilhouetteSize), float(kSilhouetteSize));
-        ScissorEntry whole{};
-        whole.width = whole.height = kSilhouetteSize;
-        clip(whole);
-    } else if (cellX_ >= 0) {
-        cellX_ = -1;
-        window(pictureWindow_[0], pictureWindow_[1], pictureWindow_[2], pictureWindow_[3]);
-        clip(pictureScissor_);
-    }
-    return &e;
-}
-
-void Painter::pixels(const Surface& s) {
-    const PixelState& p = s.pixel;
-    const u32 access = cellX_ < 0 ? accessOf(s) : 0x00000F0F; // Silhouettes have no depth buffer.
-    if (access != access_) {
-        access_ = access;
-        const u32 v[4]{access & 255, access >> 8 & 255, access >> 16 & 255, access >> 24};
-        w_->one(reg::PictureFlush, 1);
-        w_->one(reg::PictureInvalidate, 1);
-        w_->run(reg::ColorRead, v, 4);
-    }
-    const MarkWords marks = marksOf(s);
-    set(reg::StencilTest, marks.test, marks_);
-    set(reg::StencilOperation, marks.operation, markOperation_);
-    set(reg::FaceCulling, p.cull, cull_);
-    set(reg::AlphaTest, p.alphaTest, alphaTest_);
-    set(reg::DepthColorMask, p.depth, depth_);
-    set(reg::BlendFunction, p.blend, blend_);
-    set(reg::LogicOperation, p.logic, logic_);
-    set(reg::ColorOperation, p.operation, operation_, 7);
-}
-
-void Painter::image(unsigned unit, const Image& t, bool divided) {
-    static constexpr u32 wrap[4]{0, 2, 3, 0}; // Edge, repeat, mirror
-    const unsigned levels = t.levels > 1 ? std::min<unsigned>(t.levels - 1u, (t.maxLevel + 7u) / 8) : 0;
-    const u32 v[6]{
-        0,
-        1u << (16 + t.widthLog2) | 1u << t.heightLog2,
-        u32(t.magFilter & 1) << 1 | u32(t.minFilter & 1) << 2 |
-            (t.format == PixelFormat::ETC1 ? 1u << 5 : 0u) | wrap[t.wrapT & 3] << 8 |
-            wrap[t.wrapS & 3] << 12 |
-            (levels && t.minFilter >= 4 && (t.flags & ImageBlended || gBlendLevels) ? 1u << 24 : 0u) |
-            (divided ? 3u << 28 : 0u),
-        (u32(int(t.levelBias) * 256 / 100) & 0x1FFF) | levels << 16 |
-            (levels ? u32(t.minLevel / 8) << 24 : 0u),
-        video_.image(reinterpret_cast<const u8*>(&t) + t.data, t.dataSize,
-                     native::bitsPerPixel(t.format) == 4) >>
-            3,
-        u32(t.format),
-    };
-    u32* kept = unit_[unit];
-    unsigned first = 5, last = 0;
-    for (unsigned i = 0; i < 5; ++i) {
-        if (v[i] != kept[i]) {
-            first = std::min(first, i), last = i;
-        }
-    }
-    if (first <= last) {
-        w_->run(reg::kUnitBorder[unit] + first, v + first, last - first + 1);
-    }
-    if (v[5] != kept[5]) {
-        w_->one(reg::kUnitType[unit], v[5]);
-    }
-    std::copy(v, v + 6, kept);
-}
-
-const Image& Painter::imageOf(const Surface& s, unsigned u, bool ramp) const {
-    const Image* t = ramp ? fixed_.fogRamp : s.image[u];
-    if (t && t->flags & ImageFrame && t->picture != kOwnPicture) {
-        return t->picture < device::kCopies ? *fixed_.copies[t->picture] : *fixed_.white;
-    }
-    if (!t || !t->data) {
-        return *fixed_.white;
-    }
-    // Reject invalid texture sizes before shifting or indexing the format table.
-    if (t->widthLog2 < 3 || t->widthLog2 > 10 || t->heightLog2 < 3 || t->heightLog2 > 10 ||
-        t->halved > 1 || unsigned(t->format) > unsigned(PixelFormat::ETC1A4)) {
-        return *fixed_.white;
-    }
-    // An unaligned texture address can stall the GPU.
-    if ((reinterpret_cast<std::uintptr_t>(t) + t->data) % native::kGpuAlign) {
-        ++gCrooked;
-        return *fixed_.white;
-    }
-    return *t;
-}
-
-// Approximate radial fog with two linear segments. Scale the horizontal term by the projection.
-void Painter::fog(const Surface& s, float* row) const {
-    const float by = 1 / (s.fogEnd - s.fogStart);
-    row[0] = row[3] = -by;
-    row[1] = -s.fogStart * by;
-    if (!s.fogRound) {
-        return;
-    }
-    row[0] *= 260.f / 256;
-    row[2] = by * (100.f / 256) * (3.f / 4) * projection_[1][1];
-    row[3] *= 240.f / 256;
-}
-
-// Each unit uses two UV rows and one offset and fog row.
-void Painter::coordinatesByHand(const Surface& s, const float* step) {
-    const Look& look = *s.look;
-    float rows[9][4]{};
-    unsigned count = 0;
-    switches_ = 0;
-    for (unsigned u = 0; u < 3; ++u) {
-        if (look.unit[u] == U_None) {
-            continue;
-        }
-        const LookCoordinate& c = look.coordinate[u];
-        const bool ramp = look.unit[u] == U_FogRamp;
-        float (*row)[4] = rows + 3 * u;
-        count = 3 * u + 3;
-        if (u || ramp) {
-            switches_ |= H_More;
-        }
-        if (ramp) { // Sample between the first and last texel centers.
-            row[2][0] = 0.5f / 256, row[2][1] = 0.5f, row[2][2] = 255.f / 256;
-            continue;
-        }
-        const Image* own = s.image[u];
-        const Cover* cover = own && own->flags & ImageFrame && own->picture <= kOwnPicture
-                                 ? &covers_[own->picture]
-                                 : nullptr;
-        if (c.generator == Generator::Screen && cover && !u) {
-            const float halfWidth = window_[2] / 2, halfHeight = window_[3] / 2;
-            row[0][0] = halfHeight / 256, row[0][1] = halfWidth / 512;
-            row[0][2] = (float(device::kScreenHeight) - window_[1] - halfHeight) / 256,
-            row[0][3] = 1 - (window_[0] + halfWidth) / 512;
-            row[1][0] = -cover->height / 256, row[1][1] = -cover->width / 512;
-            row[1][2] = cover->uEnd, row[1][3] = cover->vEnd;
-            switches_ |= H_Behind;
-            continue;
-        }
-        if (c.generator != Generator::Texture0 && c.generator != Generator::Texture1) {
-            continue;
-        }
-        const Image& t = imageOf(s, u, false);
-        const auto(*m)[4] = s.texture[u] ? s.texture[u]->m : kUnit.m;
-        const unsigned n = c.generator == Generator::Texture1;
-        const float size[2]{
-            t.flags & ImageWholeS ? 1.f : float(t.width) / float(1u << (t.widthLog2 + t.halved)),
-            t.flags & ImageWholeT ? 1.f : float(t.height) / float(1u << (t.heightLog2 + t.halved))};
-        for (unsigned r = 0; r < 2; ++r) {
-            // Screen copies use rotated UVs.
-            const unsigned from = cover ? 1 - r : r;
-            const float by = cover ? (r ? cover->v1 : cover->u1) : size[r];
-            row[r][2 * n] = m[from][0] * step[n] * by, row[r][2 * n + 1] = m[from][1] * step[n] * by;
-            row[2][r] = (m[from][2] + m[from][3]) * by + (cover ? (r ? cover->v0 : cover->u0) : 0.f);
-        }
-    }
-    if (count) {
-        uniforms(R_Texture, count, rows);
+// Move the frustum sides to the scissor. Allow two pixels for viewport rounding and edge coverage.
+void Painter::clipSides() {
+    auto& side = side_;
+    std::fill_n(side, 4, 1.f);
+    if (cellX_ < 0 && scissor_.width > 0 && scissor_.height > 0 && window_[2] > 0 && window_[3] > 0) {
+        const float left = scissor_.x - window_[0], top = scissor_.y - window_[1];
+        const float dx = 2.f / window_[2], dy = 2.f / window_[3];
+        side[0] -= std::max(0.f, left - 2) * dx;
+        side[1] -= std::max(0.f, window_[2] - left - scissor_.width - 2) * dx;
+        side[2] -= std::max(0.f, window_[3] - top - scissor_.height - 2) * dy;
+        side[3] -= std::max(0.f, top - 2) * dy;
     }
 }
 
-void Painter::surface(const Surface& s, const float* step, bool byHand) {
-    const bool short_ = byHand && plain(s);
-    if (last_ == &s && plain_ == short_ && lastStep_[0] == step[0] && lastStep_[1] == step[1]) {
-        return;
-    }
-    last_ = &s;
-    plain_ = short_;
-    lastStep_[0] = step[0], lastStep_[1] = step[1];
-    Words& w = *w_;
-    const Look& look = *s.look;
-    std::uint8_t v[P_Count];
-    parametersOf(look, s.colors, v);
-    pixels(s);
+// ---- Copies of the screen ----
 
-    // Textures and coordinates.
-    u32 bools = 0, units = 0, grey = 0;
-    measures_ = false;
-    for (unsigned u = 0; u < 3; ++u) {
-        measured_[u].rows = 0;
-        if (look.unit[u] == U_None) {
-            continue;
-        }
-        const LookCoordinate& c = look.coordinate[u];
-        const bool ramp = look.unit[u] == U_FogRamp;
-        const Image& t = imageOf(s, u, ramp);
-        const bool divided = c.projective && u == 0;
-        image(u, t, divided);
-        units |= 1u << u;
-        if (t.format == PixelFormat::L8 || t.format == PixelFormat::L4) {
-            grey |= 1u << u;
-        }
-        if (plain_) {
-            continue;
-        }
-
-        const float sx =
-            t.flags & ImageWholeS ? 1.f : float(t.width) / float(1u << (t.widthLog2 + t.halved));
-        const float sy =
-            t.flags & ImageWholeT ? 1.f : float(t.height) / float(1u << (t.heightLog2 + t.halved));
-        float rows[2][4]{};
-        const auto(*m)[4] = s.texture[u] ? s.texture[u]->m : kUnit.m;
-        u32 from = 0;
-        switch (ramp ? Generator::Fog : c.generator) {
-        case Generator::Texture0:
-        case Generator::Texture1:
-        case Generator::Texture2: {
-            const unsigned n = c.generator != Generator::Texture0;
-            if (c.generator == Generator::Texture2 && u == 2) {
-                bools |= 1u << 15;
-            }
-            const Image* own = s.image[u];
-            const Cover* cover = own && own->flags & ImageFrame && own->picture <= kOwnPicture
-                                     ? &covers_[own->picture]
-                                     : nullptr;
-            for (unsigned r = 0; r < 2; ++r) {
-                const unsigned q = cover ? 1 - r : r;
-                const float size = cover ? (r ? cover->v1 : cover->u1) : r ? sy : sx;
-                rows[r][0] = m[q][0] * step[n] * size, rows[r][1] = m[q][1] * step[n] * size;
-                rows[r][3] = (m[q][2] + m[q][3]) * size + (cover ? (r ? cover->v0 : cover->u0) : 0.f);
-            }
-            from = n ? 3 : 1;
-            break;
-        }
-        case Generator::Position:
-        case Generator::Normal: { // Defer these rows until the mesh matrices are available.
-            const Image* own = s.image[u];
-            const Cover* cover = own && own->flags & ImageFrame && own->picture <= kOwnPicture
-                                     ? &covers_[own->picture]
-                                     : nullptr;
-            measured_[u] = {u8(divided ? 3 : 2),
-                            c.generator == Generator::Normal,
-                            cover,
-                            {cover ? 1 : sx, cover ? 1 : sy, 1}};
-            measures_ = true;
-            continue;
-        }
-        case Generator::Fog: // Sample between the first and last texel centers.
-            rows[0][0] = 255.f / 256, rows[0][3] = 0.5f / 256, rows[1][3] = 0.5f;
-            from = 4;
-            break;
-        case Generator::Light:
-            rows[0][0] = sx, rows[1][1] = sy;
-            break;
-        default:
-            break;
-        }
-        bools |= from * (S_Unit0 << 3 * u);
-        uniforms(R_Texture + 3 * u, 2, rows);
-    }
-    set(reg::UnitConfig, units | 1u << 12, units_, 0xB);
-
-    // The buffer mask has reserved bits. Every bit pattern is valid for a color.
-    const bool firstSurface = buffer_ == kUnknown;
-    for (unsigned i = 0; i < 6; ++i) {
-        u32 x[5];
-        if (i < look.stageCount) {
-            const LookStage& t = look.stage[i];
-            x[0] = t.source;
-            x[1] = grey ? greyOperand(t.source, t.operand, grey) : t.operand;
-            x[2] = t.combiner;
-            x[3] = u32(v[t.constant[0]]) | u32(v[t.constant[1]]) << 8 | u32(v[t.constant[2]]) << 16 |
-                   u32(v[t.constant[3]]) << 24;
-            x[4] = t.scale;
-        } else {
-            std::copy(kIdle, kIdle + 5, x);
-        }
-        u32* kept = stage_[i];
-        unsigned first = 5, last = 0;
-        for (unsigned k = 0; k < 5; ++k) {
-            if (firstSurface || x[k] != kept[k]) {
-                first = std::min(first, k), last = k, kept[k] = x[k];
-            }
-        }
-        if (first <= last) {
-            w.run(reg::kStage[i] + first, x + first, last - first + 1);
-        }
-    }
-    set(reg::CombinerBuffer, u32(look.bufferUpdate & 15) << 8 | u32(look.bufferUpdate >> 4) << 12,
-        buffer_, 7);
-    const u32 bufferColor = u32(v[look.bufferColor[0]]) | u32(v[look.bufferColor[1]]) << 8 |
-                            u32(v[look.bufferColor[2]]) << 16 | u32(v[look.bufferColor[3]]) << 24;
-    if (firstSurface || bufferColor_ != bufferColor) {
-        w.one(reg::CombinerBufferColor, bufferColor_ = bufferColor);
-    }
-
-    // Vertex color and lighting.
-    float rows[R_Pick - R_Fog][4]{};
-    const auto row = [&](unsigned r) -> float* { return rows[r - R_Fog]; };
-    if (s.fogEnd > s.fogStart) {
-        fog(s, row(R_Fog));
-    }
-    if (look.flags & LookFogInPrimary) {
-        bools |= S_FogInAlpha;
-    }
-    float pick[4][4]{};
-    bool raster = false, mixed = false;
-    for (unsigned c = 0; c < 4; ++c) {
-        const float low = kShare[v[look.low[c]]], high = kShare[v[look.high[c]]];
-        const unsigned from = look.select[c];
-        if (from == 4) {
-            row(R_Low)[c] = high;
-            continue;
-        }
-        row(R_Low)[c] = low;
-        row(R_Slope)[c] = pick[c][from & 3] = high - low;
-        if (high != low) {
-            raster = true, mixed |= from != c;
-        }
-    }
-    const bool shades = look.coordinate[0].generator == Generator::Light ||
-                        look.coordinate[1].generator == Generator::Light ||
-                        look.coordinate[2].generator == Generator::Light;
-    unsigned count = R_MaterialFixed - R_Fog;
-    if (shades || (raster && readsRaster(look))) {
-        for (unsigned c = 0; c < 4; ++c) {
-            const u32 channel = s.channel[c == 3];
-            if (channel & ChannelVertexMaterial) {
-                row(R_MaterialVertex)[c] = 1.f / 255;
-            } else {
-                row(R_MaterialFixed)[c] = kShare[s.colors.material[c]];
-            }
-        }
-        count = R_Ambient - R_Fog;
-        const u32 lit = (s.channel[0] | s.channel[1]) & ChannelLit;
-        if (lit) {
-            bools |= S_Lit | S_Normals;
-            unsigned last = 0;
-            for (unsigned c = 0; c < 4; ++c) {
-                row(R_Ambient)[c] = s.channel[c == 3] & ChannelLit ? kShare[s.colors.ambient[c]] : 1.f;
-            }
-            for (unsigned n = 0; n < 2; ++n) {
-                float* place = row(R_LightPlace0 + 2 * n);
-                float* color = row(R_LightColor0 + 2 * n);
-                place[1] = 1; // Supply a direction even for an inactive light.
-                const u32 bit = ChannelLit | ChannelLight0 << n;
-                const bool rgb = (s.channel[0] & bit) == bit, alpha = (s.channel[1] & bit) == bit;
-                const Light* light = s.light[n];
-                if (!light || (!rgb && !alpha)) {
-                    continue;
-                }
-                last = n;
-                apply(view_, light->place, place);
-                const float far =
-                    std::max({std::fabs(place[0]), std::fabs(place[1]), std::fabs(place[2])});
-                if (far > 1e6f) {
-                    for (unsigned c = 0; c < 3; ++c) {
-                        place[c] *= 1e6f / far; // Keep squared distances in range.
-                    }
-                }
-                place[3] = light->fall;
-                for (unsigned c = 0; c < 3; ++c) {
-                    color[c] = rgb ? light->color[c] : 0.f;
-                }
-                color[3] = alpha ? light->color[3] : 0.f;
-            }
-            if (last) {
-                bools |= S_SecondLight;
-            }
-            count = (last ? R_LightPlace1 + 2 : R_LightPlace0 + 2) - R_Fog;
-        }
-        if (mixed) {
-            bools |= S_Picks;
-            uniforms(R_Pick, 4, pick);
-        }
-    }
-    uniforms(R_Fog, count, rows);
-    if (plain_) {
-        coordinatesByHand(s, step);
-    } else {
-        switches_ = bools;
-    }
-}
-
-// Generate coordinates from the material joint. For bent poses, use the
-// transformed vertex in view space.
-void Painter::measured(const Surface& s, const Pose& pose, unsigned joint, const float* origin) {
-    for (unsigned u = 0; u < 3; ++u) {
-        const Unit& unit = measured_[u];
-        if (!unit.rows) {
-            continue;
-        }
-        const bool world = s.worldTextures >> u & 1;
-        const auto& t = s.texture[u] ? s.texture[u]->m : kUnit.m;
-        Matrix spare;
-        const Matrix* from = &kUnit;
-        bool odd = false;
-        if (s.reserved >> u & 1) {
-            from = &kUnit;
-        } else if (pose.bent) {
-            from = world ? &back_ : &kUnit;
-        } else if (joint >= pose.count) {
-            from = &kUnit;
-        } else if (world) {
-            spare = pose.eye ? product(back_, *inFront(pose, joint, spare, odd)) : inWorld(pose, joint),
-            from = &spare;
-        } else {
-            from = inFront(pose, joint, spare, odd);
-        }
-        const auto& m = from->m;
-        float rows[3][4];
-        for (unsigned r = 0; r < unit.rows; ++r) {
-            const float x = t[r][0] * unit.size[r], y = t[r][1] * unit.size[r],
-                        z = t[r][2] * unit.size[r];
-            for (unsigned k = 0; k < 4; ++k) {
-                rows[r][k] = x * m[0][k] + y * m[1][k] + z * m[2][k];
-            }
-            if (unit.normal) {
-                rows[r][3] = 0;
-            } else if (!pose.bent) {
-                rows[r][3] += rows[r][0] * origin[0] + rows[r][1] * origin[1] + rows[r][2] * origin[2];
-            }
-            rows[r][3] += t[r][3] * unit.size[r];
-        }
-        if (const Cover* c = unit.cover) { // Rotate the UVs for a screen copy.
-            for (unsigned k = 0; k < 4; ++k) {
-                const float one = unit.rows == 3 ? rows[2][k] : float(k == 3), across = rows[0][k];
-                rows[0][k] = rows[1][k] * c->u1 + one * c->u0;
-                rows[1][k] = across * c->v1 + one * c->v0;
-            }
-        }
-        uniforms(R_Texture + 3 * u, unit.rows, rows);
-        const u32 bits = pose.bent ? (unit.normal ? 5 : 7) : (unit.normal ? 6 : 2);
-        switches_ = (switches_ & ~(7u * (S_Unit0 << 3 * u))) | bits * (S_Unit0 << 3 * u);
-        if (pose.bent && unit.normal) {
-            switches_ |= S_Normals;
-        }
-    }
-}
-
-void Painter::switches(bool odd) {
-    // Select the shader after the mesh supplies its normal and UV transforms.
-    const u32 flags = switches_ | (odd && !plain_ && switches_ & S_Normals ? u32(S_Stretched) : 0u);
-    const u32 program = plain_ ? fixed_.entry[1] : sceneEntry(flags, units_, fixed_.entry[0]);
-    set(reg::VertexEntry, program, entry_);
-    set(reg::Bools, 0x7FFF0000 | flags, bools_);
-}
-
-bool Painter::MeshPlace::valid() const {
-    return vertices >= kVideoMemory && indices >= kVideoMemory && !(indices & 1);
-}
-
-Painter::MeshPlace Painter::placeOf(const Shape& s, const u8* base, const void* vertices) {
-    return {vertices ? device::physical(vertices)
-                     : video_.mesh(base + s.vertices, s.vertexCount * s.stride),
-            video_.mesh(base + s.indices, s.indexCount * 2)};
-}
-
-void Painter::vertices(u32 at, u32 flags, unsigned stride) {
-    const u32 place = at - kVideoMemory;
-    const u32 key = flags | u32(stride) << 16;
-    if (key == format_) {
-        w_->one(reg::VertexBuffer0, place);
-        return;
-    }
-    format_ = key;
-    // Attribute order is position, normal and palette index, two UV slots, then color.
-    enum : u32 { Byte = 1, Short = 2, Float = 3 };
-    u32 formats = Float | 2 << 2, missing = 0, order = 0, parts = 1;
-    const auto slot = [&](unsigned n, bool there, u32 type, unsigned size) {
-        if (!there) {
-            missing |= 1u << n;
-            return;
-        }
-        formats |= (type | (size - 1) << 2) << 4 * n;
-        order |= n << 4 * parts++;
-    };
-    slot(1, flags & (ShapeNormal | ShapeSkin | ShapeMovement), Short, 4);
-    slot(2, flags & ShapeTexture0, flags & ShapeTexture0Float ? Float : Short, 2);
-    slot(3, flags & ShapeTexture1, flags & ShapeTexture1Float ? Float : Short,
-         flags & ShapeTexture2 ? 4 : 2);
-    slot(4, flags & ShapeColor, Byte, 4);
-    const u32 format[2]{formats, missing << 16 | 4u << 28};
-    w_->run(reg::VertexFormatLow, format, 2);
-    // Restore fixed attributes after a mesh overwrites their slots.
-    const u32 buffer[3]{place, order, u32(stride) << 16 | parts << 28};
-    w_->run(reg::VertexBuffer0, buffer, 3);
-    constants(missing);
-}
-
-void Painter::palette(const Matrix* const* m, unsigned count) {
-    const float (*rows[kGroupMatrices])[4];
-    for (unsigned i = 0; i < count; ++i) {
-        rows[i] = m[i]->m;
-    }
-    w_->matrices(R_Palette, count, rows);
-}
-
-void Painter::indexed(u32 at, u32 count, bool strip) {
-    constexpr auto h = [](unsigned r, unsigned mask = 15) { return u32(mask << 16 | r); };
-    const u32 words[]{
-        strip ? 0x100u : 0x300u,
-        h(reg::PrimitiveConfig, 2),
-        1,
-        h(reg::PrimitiveRestart),
-        0x80000000u | (at - kVideoMemory),
-        h(reg::IndexBuffer),
-        count,
-        h(reg::VertexCount),
-        0,
-        h(reg::FirstVertex),
-        strip ? 0u : 0x100u,
-        h(reg::GeometryConfig, 2),
-        strip ? 0u : 0x100u,
-        h(reg::GeometryConfig2, 2),
-        0,
-        h(reg::StartDraw, 1),
-        1,
-        h(reg::DrawElements),
-        1,
-        h(reg::StartDraw, 1),
-        0,
-        h(reg::GeometryConfig, 2),
-        0,
-        h(reg::GeometryConfig2, 2),
-        1,
-        h(reg::VertexFunction),
-        0,
-        h(reg::PrimitiveConfig, 8),
-        0,
-        h(reg::PrimitiveConfig, 8),
-    };
-    w_->copy(words, std::size(words));
-    ++count_.draws;
-    count_.triangles += strip ? count - 2 : count / 3;
-}
-
-void Painter::arrays(unsigned primitive, u32 count) {
-    constexpr auto h = [](unsigned r, unsigned mask = 15) { return u32(mask << 16 | r); };
-    const u32 words[]{
-        primitive,   h(reg::PrimitiveConfig, 2), 1,     h(reg::PrimitiveRestart),
-        0x80000000u, h(reg::IndexBuffer),        count, h(reg::VertexCount),
-        0,           h(reg::FirstVertex),        1,     h(reg::GeometryConfig2, 1),
-        0,           h(reg::StartDraw, 1),       1,     h(reg::DrawArrays),
-        1,           h(reg::StartDraw, 1),       0,     h(reg::GeometryConfig2, 1),
-        1,           h(reg::VertexFunction),
-    };
-    w_->copy(words, std::size(words));
-    ++count_.draws;
-    count_.triangles += primitive ? count - 2 : count / 3;
-}
-
-// Transform the six frustum planes to local space.
-void Painter::planesOf(const Matrix& pose, float (&planes)[6][4]) const {
-    const auto& p = projection_;
-    const auto& side = side_;
-    for (unsigned i = 0; i < 6; ++i) {
-        float a[4];
-        for (unsigned k = 0; k < 4; ++k) {
-            switch (i) {
-            case 0:
-                a[k] = side[0] * p[3][k] + p[0][k];
-                break;
-            case 1:
-                a[k] = side[1] * p[3][k] - p[0][k];
-                break;
-            case 2:
-                a[k] = side[2] * p[3][k] + p[1][k];
-                break;
-            case 3:
-                a[k] = side[3] * p[3][k] - p[1][k];
-                break;
-            case 4:
-                a[k] = p[3][k] + p[2][k];
-                break;
-            default:
-                a[k] = -p[2][k];
-                break;
-            }
-        }
-        for (unsigned k = 0; k < 4; ++k) {
-            planes[i][k] = a[0] * pose.m[0][k] + a[1] * pose.m[1][k] + a[2] * pose.m[2][k];
-        }
-        planes[i][3] += a[3];
-    }
-}
-namespace {
-// Test only the planes that intersect the parent box. Zero means fully visible.
-constexpr unsigned kPlanes = 0x3f, kOutside = 0x40;
-inline unsigned crossing(const float (&planes)[6][4], const float* c, const float* e, unsigned active) {
-    unsigned pending = 0;
-    for (; active; active &= active - 1) {
-        const unsigned i = __builtin_ctz(active);
-        const auto& p = planes[i];
-        const float d = p[0] * c[0] + p[1] * c[1] + p[2] * c[2] + p[3];
-        const float span = std::fabs(p[0]) * e[0] + std::fabs(p[1]) * e[1] + std::fabs(p[2]) * e[2];
-        if (d < -span) {
-            return kOutside;
-        }
-        if (d < span) {
-            pending |= 1u << i;
-        }
-    }
-    return pending;
-}
-
-// Cache local bounds and transform them with the current palette.
-struct BoneBox {
-    float center[3], half[3];
-};
-unsigned boundsPicture;
-// Split long triangle runs for culling. Preserve index order for blending.
-constexpr unsigned kPieces = 4;
-struct ClusterParts {
-    const u8* vertices;
-    const u16* indices;
-    unsigned epoch, stamp, count, stride;
-    BoneBox boxes[kPieces];
-};
-
-const ClusterParts* partsFor(const u8* base, const Shape& s, const Cluster& c) {
-    if (c.indexCount < 144 || c.indexCount > 3 * kClusterTriangles || s.sources || s.stride < 12 ||
-        c.firstIndex > s.indexCount || c.indexCount > s.indexCount - c.firstIndex) {
-        return nullptr;
-    }
-    const u8* v = base + s.vertices;
-    const auto* indices = reinterpret_cast<const u16*>(base + s.indices) + c.firstIndex;
-    static ClusterParts entries[1024];
-    const unsigned epoch = videoFileEpoch();
-    const unsigned bucket = ((u32(indices) >> 1) * 2654435761u) >> 22;
-    ClusterParts* free = nullptr;
-    for (unsigned n = 0; n < 6; ++n) {
-        ClusterParts& slot = entries[(bucket + n) & 1023];
-        if (slot.epoch == epoch && slot.indices == indices && slot.vertices == v &&
-            slot.count == c.indexCount && slot.stride == s.stride) {
-            slot.stamp = boundsPicture;
-            return &slot;
-        }
-        if (!free && (slot.epoch != epoch || boundsPicture - slot.stamp > 8)) {
-            free = &slot;
-        }
-    }
-    static unsigned last, scanned;
-    if (last != boundsPicture) {
-        last = boundsPicture;
-        scanned = 0;
-    }
-    if (!free || scanned >= 4096 || !inVideoFile(v, s.vertexCount * s.stride) ||
-        !inVideoFile(indices, c.indexCount * 2)) {
-        return nullptr;
-    }
-    scanned += c.indexCount;
-    free->epoch = 0;
-    unsigned i = 0;
-    for (unsigned j = 0; j < kPieces; ++j) {
-        const unsigned end = (c.indexCount / 3 * (j + 1) / kPieces) * 3;
-        float lo[3]{1e30f, 1e30f, 1e30f}, hi[3]{-1e30f, -1e30f, -1e30f};
-        for (; i < end; ++i) {
-            if (indices[i] >= s.vertexCount) {
-                return nullptr;
-            }
-            float x[3];
-            std::memcpy(x, v + indices[i] * s.stride, sizeof x);
-            for (unsigned k = 0; k < 3; ++k) {
-                lo[k] = std::min(lo[k], x[k]);
-                hi[k] = std::max(hi[k], x[k]);
-            }
-        }
-        auto& b = free->boxes[j];
-        for (unsigned k = 0; k < 3; ++k) {
-            b.center[k] = .5f * (hi[k] + lo[k]);
-            b.half[k] = hi[k] - b.center[k] + .25f + std::fabs(b.center[k]) * .0005f;
-        }
-    }
-    free->vertices = v;
-    free->indices = indices;
-    free->count = c.indexCount;
-    free->stride = s.stride;
-    free->stamp = boundsPicture;
-    free->epoch = epoch;
-    return free;
-}
-
-struct SkinBox {
-    const u8* verts;
-    const u16* indices;
-    unsigned count, epoch, mask, stamp, stride;
-    BoneBox bones[kGroupMatrices];
-};
-const SkinBox* boundsFor(const u8* base, const Shape& s, const Group& g, unsigned picture) {
-    if (g.indexCount < 300 || g.indexCount > 24000 || !g.matrixCount ||
-        g.matrixCount > kGroupMatrices || s.stride < 20 || s.sources) {
-        return nullptr;
-    }
-    const auto* v = base + s.vertices;
-    const auto* indices = reinterpret_cast<const u16*>(base + s.indices) + g.firstIndex;
-    static SkinBox entries[256];
-    const unsigned epoch = videoFileEpoch();
-    const unsigned bucket = ((u32(indices) >> 1) * 2654435761u) >> 24;
-    SkinBox* free = nullptr;
-    for (unsigned n = 0; n < 6; ++n) {
-        SkinBox& slot = entries[(bucket + n) & 255];
-        if (slot.epoch == epoch && slot.indices == indices && slot.verts == v &&
-            slot.count == g.indexCount && slot.stride == s.stride && !(slot.mask >> g.matrixCount)) {
-            slot.stamp = picture;
-            return &slot;
-        }
-        if (!free && (slot.epoch != epoch || picture - slot.stamp > 8)) {
-            free = &slot;
-        }
-    }
-    // Limit the work per frame. Draw without culling if the budget is exhausted.
-    static unsigned last, scanned;
-    if (last != picture) {
-        last = picture;
-        scanned = 0;
-    }
-    if (!free || scanned >= 12000 || !inVideoFile(v, s.vertexCount * s.stride) ||
-        !inVideoFile(indices, g.indexCount * 2)) {
-        return nullptr;
-    }
-    scanned += g.indexCount;
-    SkinBox& slot = *free;
-    slot.epoch = 0;
-    slot.mask = 0;
-    for (unsigned i = 0; i < g.indexCount; ++i) {
-        if (indices[i] >= s.vertexCount) {
-            return nullptr;
-        }
-        const u8* p = v + indices[i] * s.stride;
-        u16 row;
-        std::memcpy(&row, p + 18, sizeof row);
-        const unsigned k = row / 3;
-        if (row % 3 || k >= g.matrixCount) {
-            return nullptr;
-        }
-        float x[3];
-        std::memcpy(x, p, sizeof x);
-        BoneBox& box = slot.bones[k];
-        const bool seen = slot.mask & (1u << k);
-        for (unsigned j = 0; j < 3; ++j) {
-            if (!seen || x[j] < box.center[j]) {
-                box.center[j] = x[j];
-            }
-            if (!seen || x[j] > box.half[j]) {
-                box.half[j] = x[j];
-            }
-        }
-        slot.mask |= 1u << k;
-    }
-    for (unsigned bits = slot.mask; bits; bits &= bits - 1) {
-        BoneBox& b = slot.bones[__builtin_ctz(bits)];
-        for (int j = 0; j < 3; ++j) {
-            b.center[j] = .5f * (b.center[j] + b.half[j]);
-            b.half[j] = b.half[j] - b.center[j] + 0.01f;
-        }
-    }
-    slot.indices = indices;
-    slot.verts = v;
-    slot.count = g.indexCount;
-    slot.stride = s.stride;
-    slot.stamp = picture;
-    slot.epoch = epoch;
-    return &slot;
-}
-} // namespace
-
-void Painter::mesh(const MeshEntry& e) {
-    const auto* base = reinterpret_cast<const u8*>(e.model);
-    const Shape& s = reinterpret_cast<const Shape*>(base + e.model->shapes)[e.shape];
-    if (!s.vertexCount || !s.indexCount || !validStride(s.flags, s.stride)) {
-        return;
-    }
-    const Surface& look = *e.surface;
-    const Pose& pose = *e.pose;
-    const auto* group = reinterpret_cast<const Group*>(base + e.model->groups) + s.firstGroup;
-    const auto* table = reinterpret_cast<const u16*>(base + e.model->matrixTable);
-    motion(0);
-
-    if (s.flags & ShapeSkin) {
-        MeshPlace place{};
-        bool ready = false;
-        for (unsigned g = 0; g < s.groupCount; ++g) {
-            const Group& part = group[g];
-            if (!part.matrixCount || part.matrixCount > kGroupMatrices ||
-                !validTriangles(s, part.firstIndex, part.indexCount)) {
-                continue;
-            }
-            if (!w_->room(kGroupRoom)) {
-                count_.overflow = true;
-                return;
-            }
-            Matrix spare[kGroupMatrices];
-            const Matrix* m[kGroupMatrices];
-            bool odd = false;
-            const u16* joints = table + part.firstMatrix;
-            for (unsigned k = 0; k < part.matrixCount; ++k) {
-                if (joints[k] >= pose.count) {
-                    return;
-                }
-                m[k] = inFront(pose, joints[k], spare[k], odd);
-            }
-            if (!e.vertices && cellX_ < 0) {
-                if (const auto* bounds = boundsFor(base, s, part, boundsPicture)) {
-                    float lo[3]{1e30f, 1e30f, 1e30f}, hi[3]{-1e30f, -1e30f, -1e30f};
-                    for (unsigned mask = bounds->mask; mask; mask &= mask - 1) {
-                        const unsigned k = __builtin_ctz(mask);
-                        const BoneBox& box = bounds->bones[k];
-                        float c[3];
-                        apply(*m[k], box.center, c);
-                        for (int j = 0; j < 3; ++j) {
-                            const float* a = m[k]->m[j];
-                            const float h = std::fabs(a[0]) * box.half[0] +
-                                            std::fabs(a[1]) * box.half[1] +
-                                            std::fabs(a[2]) * box.half[2];
-                            lo[j] = std::min(lo[j], c[j] - h);
-                            hi[j] = std::max(hi[j], c[j] + h);
-                        }
-                    }
-                    float planes[6][4], center[3], half[3];
-                    planesOf(kUnit, planes);
-                    for (int j = 0; j < 3; ++j) {
-                        center[j] = (hi[j] + lo[j]) * .5f;
-                        half[j] = (hi[j] - lo[j]) * .5f + 2.f + std::fabs(center[j]) * .001f;
-                    }
-                    if (crossing(planes, center, half, kPlanes) == kOutside) {
-                        count_.culled += part.indexCount / 3;
-                        continue;
-                    }
-                }
-            }
-            if (!ready) {
-                surface(look, s.textureStep, false);
-                if (measures_) {
-                    measured(look, pose, s.joint, s.origin);
-                }
-                place = placeOf(s, base, e.vertices);
-                if (!place.valid()) {
-                    return;
-                }
-                vertices(place.vertices, s.flags, s.stride);
-                ready = true;
-            }
-            switches(odd);
-            palette(m, part.matrixCount);
-            indexed(place.indices + 2 * part.firstIndex, part.indexCount, false);
-        }
-        return;
-    }
-    bool ready = false;
-    MeshPlace place{};
-    for (unsigned g = 0; g < s.groupCount; ++g) {
-        const Group& part = group[g];
-        if (!part.matrixCount || !validTriangles(s, part.firstIndex, part.indexCount)) {
-            continue;
-        }
-        const unsigned joint = table[part.firstMatrix];
-        if (joint >= pose.count) {
-            return;
-        }
-        Matrix m;
-        bool odd = false;
-        m = *inFront(pose, joint, m, odd);
-        if (s.matrixKind) {
-            faceEye(s.matrixKind, m), odd = uneven(m);
-        }
-        float origin[3];
-        apply(m, s.origin, origin);
-        for (unsigned i = 0; i < 3; ++i) {
-            m.m[i][3] = origin[i];
-        }
-        float planes[6][4];
-        unsigned active = 0;
-        const bool boxed =
-            !e.vertices && s.groupCount == 1 && (s.extent[0] > 0 || s.extent[1] > 0 || s.extent[2] > 0);
-        if (boxed) {
-            static constexpr float zero[3]{};
-            planesOf(m, planes);
-            active = crossing(planes, zero, s.extent, kPlanes);
-            if (active == kOutside) {
-                count_.culled += s.indexCount / 3;
-                return;
-            }
-        }
-        if (!w_->room(kGroupRoom)) {
-            count_.overflow = true;
-            return;
-        }
-        if (!ready) {
-            surface(look, s.textureStep, false);
-            if (measures_) {
-                measured(look, pose, s.joint, s.origin);
-            }
-            place = placeOf(s, base, e.vertices);
-            if (!place.valid()) {
-                return;
-            }
-            vertices(place.vertices, s.flags, s.stride);
-            ready = true;
-        }
-        switches(odd);
-        const Matrix* one = &m;
-        palette(&one, 1);
-        if (!s.clusterCount || !active) {
-            indexed(place.indices + 2 * part.firstIndex, part.indexCount, false);
-            continue;
-        }
-        // Combine adjacent visible clusters in one draw.
-        const auto* cluster =
-            reinterpret_cast<const Cluster*>(base + e.model->clusters) + s.firstCluster;
-        u32 from = 0, count = 0;
-        const auto send = [&] {
-            if (!count) {
-                return;
-            }
-            if (w_->room(kGroupRoom)) {
-                indexed(place.indices + 2 * from, count, false);
-            } else {
-                count_.overflow = true;
-            }
-            count = 0;
-        };
-        for (unsigned n = 0; n < s.clusterCount; ++n) {
-            const Cluster& c = cluster[n];
-            if (!validTriangles(s, c.firstIndex, c.indexCount)) {
-                send();
-                continue;
-            }
-            if (count && c.firstIndex != from + count) {
-                send();
-            }
-            const unsigned edge = crossing(planes, c.center, c.extent, active);
-            if (edge == kOutside) {
-                count_.culled += c.indexCount / 3;
-                send();
-                continue;
-            }
-            const ClusterParts* parts = edge && cellX_ < 0 ? partsFor(base, s, c) : nullptr;
-            if (!parts) {
-                if (!count) {
-                    from = c.firstIndex;
-                }
-                count += c.indexCount;
-                continue;
-            }
-            unsigned first = 0;
-            for (unsigned j = 0; j < kPieces; ++j) {
-                const auto& b = parts->boxes[j];
-                const unsigned end = (c.indexCount / 3 * (j + 1) / kPieces) * 3;
-                if (crossing(planes, b.center, b.half, edge) == kOutside) {
-                    count_.culled += (end - first) / 3;
-                    send();
-                } else {
-                    if (!count) {
-                        from = c.firstIndex + first;
-                    }
-                    count += end - first;
-                }
-                first = end;
-            }
-        }
-        send();
-    }
-}
-
-// Draw one copy per pose matrix. The model stores one full batch.
-void Painter::copies(const MeshEntry& e) {
-    const auto* base = reinterpret_cast<const u8*>(e.model);
-    const Shape& s = *reinterpret_cast<const Shape*>(base + e.model->shapes);
-    const Pose& pose = *e.pose;
-    const unsigned most = std::min<unsigned>(e.model->drawMatrixCount, kGroupMatrices);
-    if (!most || !pose.count || !s.vertexCount || !validStride(s.flags, s.stride) || !s.indexCount ||
-        s.indexCount % (3 * most)) {
-        return;
-    }
-    motion(0);
-    surface(*e.surface, s.textureStep, false);
-    if (measures_) {
-        measured(*e.surface, pose, 0, s.origin);
-    }
-    const MeshPlace place = placeOf(s, base);
-    if (!place.valid()) {
-        return;
-    }
-    vertices(place.vertices, s.flags, s.stride);
-    for (unsigned done = 0; done < pose.count; done += most) {
-        if (!w_->room(kGroupRoom)) {
-            count_.overflow = true;
-            return;
-        }
-        const unsigned count = std::min(pose.count - done, most);
-        Matrix spare[kGroupMatrices];
-        const Matrix* m[kGroupMatrices];
-        bool odd = false;
-        for (unsigned k = 0; k < count; ++k) {
-            m[k] = inFront(pose, done + k, spare[k], odd);
-        }
-        switches(odd);
-        palette(m, count);
-        indexed(place.indices, s.indexCount / most * count, false);
-    }
-}
-
-void Painter::batch(const BatchEntry& e) {
-    if (!e.pose->count || !validStride(e.flags, e.stride) || e.count < 3) {
-        return;
-    }
-    if ((e.indices || e.primitive == Primitive::Triangles) && e.count % 3) {
-        return;
-    }
-    if (!e.indices && e.primitive == Primitive::Quads && e.count % 4) {
-        return;
-    }
-    static constexpr float step[2]{1, 1}, origin[3]{};
-    Matrix spare;
-    bool odd = false;
-    const Matrix* m = inFront(*e.pose, 0, spare, odd);
-    surface(*e.surface, step, true);
-    if (measures_) {
-        measured(*e.surface, *e.pose, 0, origin);
-    }
-    switches(odd);
-    motion(e.flags & ShapeMovement ? vertexPart_ : 0.f);
-    const u32 address = device::physical(e.vertices);
-    if (address < kVideoMemory) {
-        return;
-    }
-    vertices(address, e.flags, e.stride);
-    palette(&m, 1);
-    if (e.indices) {
-        const u32 indices = device::physical(e.indices);
-        if (indices >= kVideoMemory && !(indices & 1)) {
-            indexed(indices, e.count, false);
-        }
-        return;
-    }
-    switch (e.primitive) {
-    case Primitive::Triangles:
-        arrays(0, e.count);
-        break;
-    case Primitive::Strip:
-        arrays(0x100, e.count);
-        break;
-    case Primitive::Fan:
-        arrays(0x200, e.count);
-        break;
-    case Primitive::Quads:
-        for (u32 done = 0; done < e.count;) {
-            const u32 part = std::min<u32>(e.count - done, 4 * kQuads);
-            if (!w_->room(kGroupRoom)) {
-                count_.overflow = true;
-                return;
-            }
-            if (done) {
-                const u32 next = device::physical(static_cast<const u8*>(e.vertices) + done * e.stride);
-                if (next < kVideoMemory) {
-                    return;
-                }
-                vertices(next, e.flags, e.stride);
-            }
-            indexed(device::physical(fixed_.quads), part / 4 * 6, false);
-            done += part;
-        }
-        break;
-    }
-}
-
-void Painter::mistQuad(const Surface& s) {
-    // Use target coordinates and preserve the scene camera and pose cache.
-    static constexpr float identity[4][4]{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
-    static constexpr float step[2]{1, 1};
-    uniforms(R_Projection, 4, identity);
-    surface(s, step, true);
-    switches(false);
-    motion(0);
-    vertices(device::physical(fixed_.screenQuad), Vertex::kFlags, sizeof(Vertex));
-    const Matrix* m = &kUnit;
-    palette(&m, 1);
-    indexed(device::physical(fixed_.quads), 6, false);
-    sendProjection();
-    last_ = nullptr;
-}
-
-void Painter::mist(const BatchEntry& e) {
-    // Reserve the complete pass before switching targets. Each extra quad
-    // batch needs two words for the vertex offset and 30 for the draw.
-    const u32 extra = e.count ? (e.count - 1) / (4 * kQuads) : 0;
-    if (!fixed_.mist || cellX_ >= 0 || window_[0] != 0 || window_[1] != 0 ||
-        window_[2] != device::kScreenWidth || window_[3] != device::kScreenHeight ||
-        !w_->room(3 * (kSurfaceRoom + kGroupRoom) + 192 + 32 * extra)) {
-        batch(e);
-        return;
-    }
-    Words& w = *w_;
-    const auto& t = device::mist();
-    w.one(reg::PictureFlush, 1);
-    target(t);
-    const u32 viewport[]{float24(t.width / 2.f), float31(2.f / t.width) << 1, float24(t.height / 2.f),
-                         float31(2.f / t.height) << 1};
-    w.run(reg::ViewportWidth, viewport, 4);
-    w.one(reg::ViewportPlace, 0);
-    w.one(reg::ScissorMode, 0);
-    last_ = nullptr;
-    static constexpr auto zero =
-        hand::look({{hand::keep(hand::Fixed), hand::keep(hand::Fixed), hand::Nothing}});
-    static constexpr auto clear = hand::surface(zero, hand::pixels(hand::Opaque, hand::NoDepth));
-    mistQuad(clear);
-
-    // Accumulate source-over into transparent black in the original order.
-    // The field contains premultiplied RGB and the coverage of all layers.
-    Surface fog = *e.surface;
-    fog.pixel.blend = blendWord(Factor::SourceAlpha, Factor::OneMinusSourceAlpha, Factor::One,
-                                Factor::OneMinusSourceAlpha);
-    fog.pixel.depth |= kWriteAlpha;
-    BatchEntry clouds = e;
-    clouds.surface = &fog;
-    batch(clouds);
-
-    w.one(reg::PictureFlush, 1);
-    target(device::screen());
-    w.one(reg::UnitConfig, 1u << 16, 4);
-    last_ = nullptr;
-    window(0, 0, device::kScreenWidth, device::kScreenHeight);
-    clip(scissor_);
-    static constexpr auto image = hand::look({{hand::keep(hand::Image0), hand::keep(hand::Image0)}});
-    Surface overlay =
-        hand::surface(image, hand::pixels({Factor::One, Factor::OneMinusSourceAlpha}, hand::NoDepth));
-    overlay.image[0] = fixed_.mist;
-    mistQuad(overlay);
-}
-
-// Keep the GPU state for the next list.
-void Painter::endList(unsigned copy, const ReadEntry* read) {
-    Words& w = *w_;
-    w.one(reg::PictureFlush, 1);
-    w.one(reg::PictureInvalidate, 1);
-    if (copy == device::kNoCopy) {
-        w.one(reg::EarlyDepthClear, 1);
-    }
-    w.finish();
-    count_.part[count_.parts++] = {listStart_,
-                                   std::size_t(w.at() - listStart_),
-                                   copy,
-                                   read ? read->to : nullptr,
-                                   read ? read->first : u16(0),
-                                   read ? read->columns : u16(0)};
-    listStart_ = w.at();
-}
-
-// Check for a sample before the next copy overwrites the same slot.
+// Find a draw that reads the copy before the next copy of the same type replaces it.
 static bool shows(const CopyEntry& c) {
     const Surface* before = nullptr;
     for (const Entry* e = c.next; e; e = e->next) {
@@ -1702,12 +384,24 @@ void Painter::copy(const CopyEntry& c) {
                                  c.width,
                                  c.height};
     endList(unsigned(c.copy));
-    w_->one(reg::UnitConfig, 1u << 16, 4); // Discard stale texels.
-    last_ = nullptr;
+    dropTexels();
 }
 
+void Painter::read(const ReadEntry& e) {
+    const bool own = e.columns == kWholePicture; // Both frames use this copy.
+    if ((halfway_ && !own) || count_.parts + 1 >= device::kMostParts) {
+        return;
+    }
+    endList(own ? device::kKeep : e.columns ? device::kReadDepth : device::kRead, &e);
+    if (own) {
+        dropTexels();
+    }
+}
+
+// ---- Pictures ----
+
 Count Painter::paint(const Record& record, bool halfway, bool first, Words& out) {
-    ++boundsPicture;
+    bounds_.begin();
     w_ = &out;
     halfway_ = halfway;
     first_ = first;
@@ -1742,7 +436,7 @@ Count Painter::paint(const Record& record, bool halfway, bool first, Words& out)
                             float(device::kScreenWidth),
                             float(device::kScreenHeight)};
     for (const Entry* e = record.first; e; e = e->next) {
-        if (!out.room(kSurfaceRoom + kGroupRoom + 32)) {
+        if (!out.room(kSurfaceRoom + kGroupRoom + 32)) { // One draw, two spare commands and the end.
             count_.overflow = true;
             break;
         }
@@ -1772,21 +466,15 @@ Count Painter::paint(const Record& record, bool halfway, bool first, Words& out)
         case Kind::Mist:
             mist(*static_cast<const BatchEntry*>(e));
             break;
+        case Kind::Post:
+            post(static_cast<const PostEntry*>(e)->settings);
+            break;
         case Kind::Copy:
             copy(*static_cast<const CopyEntry*>(e));
             break;
-        case Kind::Read: {
-            const auto* read = static_cast<const ReadEntry*>(e);
-            const bool own = read->columns == kWholePicture; // Both frames use this copy.
-            if ((halfway && !own) || count_.parts + 1 >= device::kMostParts) {
-                break;
-            }
-            endList(own ? device::kKeep : read->columns ? device::kReadDepth : device::kRead, read);
-            if (own) {
-                w_->one(reg::UnitConfig, 1u << 16, 4), last_ = nullptr; // Discard stale texels.
-            }
+        case Kind::Read:
+            read(*static_cast<const ReadEntry*>(e));
             break;
-        }
         case Kind::Silhouette:
             e = silhouette(*static_cast<const SilhouetteEntry*>(e));
             break;

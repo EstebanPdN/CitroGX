@@ -2,6 +2,7 @@
 #ifndef CITROGX_PAINTER_HPP
 #define CITROGX_PAINTER_HPP
 
+#include "bounds.hpp"
 #include "device.hpp"
 #include "record.hpp"
 #include "video.hpp"
@@ -17,6 +18,9 @@ struct Fixed {
     const native::Image* copies[device::kCopies]{};
     const native::Image* silhouettes{};
     const native::Image* mist{};
+    // The screen buffers in place: color with filter, color and depth without.
+    const native::Image *color{}, *texels{}, *depth{};
+    const native::Image* glow[device::kGlows]{}; // Null without post().
     const Vertex* screenQuad{};
     const native::Image* fogRamp{}; // Alpha increases from 0 to 1 along s.
     const native::Image* white{};
@@ -45,45 +49,87 @@ public:
 private:
     static constexpr unsigned kMade = 4096; // Recompute excess matrices on demand.
 
-    void start();
-    void target(const device::Target& t);
-    void eye(const Eye& e);
-    void window(float x, float y, float width, float height);
-    void clip(const ScissorEntry& e);
-    const Entry* silhouette(const SilhouetteEntry& e);
-    void copy(const CopyEntry& e);
-    void surface(const Surface& s, const float* step, bool byHand); // UV scale for each input pair.
-    void coordinatesByHand(const Surface& s, const float* step);
-    void fog(const Surface& s, float* row) const;
-    const native::Image& imageOf(const Surface& s, unsigned unit, bool ramp) const;
-    void endList(unsigned copy, const ReadEntry* read = nullptr);
-    void measured(const Surface& s, const Pose& pose, unsigned joint, const float* origin);
-    void switches(bool uneven);
-    void motion(float part);
-    void image(unsigned unit, const native::Image& image, bool divided);
-    void vertices(u32 at, u32 flags, unsigned stride); // Use a physical address.
-    struct MeshPlace {
+    // Budgets in 32-bit words. Check the room for a complete draw before the first write.
+    static constexpr std::size_t kSurfaceRoom = 352; // State of one surface.
+    static constexpr std::size_t kGroupRoom = 4 * 3 * native::kGroupMatrices + 64; // Palette and draw.
+    static constexpr std::size_t kFillRoom = kSurfaceRoom + kGroupRoom + 64; // One pass over a target.
+    static constexpr std::size_t kStartRoom = 192; // Fixed state, viewport, scissor and list end.
+
+    // Screen copies persist across frames. Rotation maps t to u and s to v.
+    // uEnd and vEnd bound the valid texels.
+    struct Cover {
+        float u0, u1, v0, v1, uEnd, vEnd, width, height;
+    };
+    struct Line { // One texture coordinate: x * s + y * t + end.
+        float x, y, end;
+    };
+    struct MeshPlace { // Physical addresses.
         u32 vertices, indices;
         bool valid() const;
     };
-    MeshPlace placeOf(const native::Shape& s, const u8* base, const void* vertices = nullptr);
-    void constants(u32 slots);
+
+    // Lists, targets and the camera. See painter.cpp.
+    void start();
+    void endList(unsigned copy, const ReadEntry* read = nullptr);
+    void target(const device::Target& t);
+    void drawTo(const device::Target& t);
+    void into(const device::Target& t);
+    void fill(const Surface& s);
+    void dropTexels();
+    void eye(const Eye& e);
+    void sendProjection();
+    void uniforms(unsigned first, unsigned count, const float (*values)[4]);
+    void window(float x, float y, float width, float height);
+    void clip(const ScissorEntry& e);
+    void clipSides();
+    void copy(const CopyEntry& e);
+    void read(const ReadEntry& e);
+    const Entry* silhouette(const SilhouetteEntry& e);
+    void mist(const BatchEntry& e);
+
+    // Images, combiners, light and pixel tests. See material.cpp.
+    void surface(const Surface& s, const float* step, bool byHand); // UV scale for each input pair.
     void pixels(const Surface& s);
+    const native::Image& imageOf(const Surface& s, unsigned unit, bool ramp) const;
+    const Cover* coverOf(const Surface& s, unsigned unit) const;
+    void image(unsigned unit, const native::Image& image, bool divided);
+    void lines(const Surface& s, unsigned unit, const native::Image& t, float step,
+               Line (&line)[2]) const;
+    u32 textures(const Surface& s, const float* step, unsigned& grey);
+    void coordinatesByHand(const Surface& s, const float* step);
+    void stages(const native::Look& look, const u8 (&values)[native::P_Count], unsigned grey);
+    u32 shades(const Surface& s, const u8 (&values)[native::P_Count]);
+    unsigned lights(const Surface& s, float (*rows)[4]);
+    void fog(const Surface& s, float* row) const;
+    void measured(const Surface& s, const Pose& pose, unsigned joint, const float* origin);
+    void switches(bool uneven);
+
+    // Vertices, matrices and draws. See geometry.cpp.
+    void mesh(const MeshEntry& e);
+    void skinned(const MeshEntry& e, const native::Shape& s);
+    void rigid(const MeshEntry& e, const native::Shape& s);
+    void clusters(const MeshEntry& e, const native::Shape& s, u32 indices, const Planes& planes,
+                  unsigned active);
+    void copies(const MeshEntry& e);
+    void batch(const BatchEntry& e);
+    bool prepare(const MeshEntry& e, const native::Shape& s, MeshPlace& place);
+    bool hidden(const Bounds::Bones& bones, const Matrix* const* m) const;
+    MeshPlace placeOf(const native::Shape& s, const u8* base, const void* vertices = nullptr);
+    void vertices(u32 at, u32 flags, unsigned stride); // Use a physical address.
+    void constants(u32 slots);
+    void motion(float part);
     Matrix inWorld(const Pose& pose, unsigned number) const;
     const Matrix* inFront(const Pose& pose, unsigned number, Matrix& spare, bool& uneven);
+    void planesOf(const Matrix& pose, Planes& planes) const;
     void palette(const Matrix* const* m, unsigned count);
     void indexed(u32 at, u32 count, bool strip);
     void arrays(unsigned primitive, u32 count);
-    void mesh(const MeshEntry& e);
-    void copies(const MeshEntry& e);
-    void batch(const BatchEntry& e);
-    void mist(const BatchEntry& e);
-    void mistQuad(const Surface& s);
-    void sendProjection();
-    void uniforms(unsigned first, unsigned count, const float (*values)[4]);
-    void clipSides();
-    float side_[4]{1, 1, 1, 1};
-    void planesOf(const Matrix& pose, float (&planes)[6][4]) const;
+
+    // Passes over the finished scene. See post.cpp.
+    void post(const Post& p);
+    void spread(const Post& p);
+    void hollows(const Post& p);
+
     void set(unsigned r, u32 value, u32& kept, unsigned mask = 15) {
         if (kept == value) {
             return;
@@ -94,8 +140,10 @@ private:
 
     const Fixed& fixed_;
     VideoMemory video_;
+    Bounds bounds_;
     Words* w_{};
     Count count_{};
+    u32* listStart_{};
     bool halfway_{}, first_{};
 
     // Active camera.
@@ -104,19 +152,15 @@ private:
     Matrix back_{};            // View to world space.
     Matrix half_{};            // Current view to interpolated view.
     bool moving_{};
-    float vertexPart_{}; // Scale for vertex displacement.
-    float window_[4]{};  // Left, top, width, height
+    float vertexPart_{};        // Scale for vertex displacement.
+    float window_[4]{};         // Left, top, width, height
+    float side_[4]{1, 1, 1, 1}; // Frustum sides after the scissor: left, right, bottom, top.
+    ScissorEntry scissor_{};
     // The cell origin is relative to the bottom left. A negative x selects the screen.
     int cellX_{-1}, cellY_{};
     float pictureWindow_[4]{}; // Restore the screen viewport after a silhouette pass.
-    ScissorEntry scissor_{}, pictureScissor_{};
-    // Screen copies persist across frames. Rotation maps t to u and s to v.
-    // uEnd and vEnd bound the valid texels.
-    struct Cover {
-        float u0, u1, v0, v1, uEnd, vEnd, width, height;
-    };
+    ScissorEntry pictureScissor_{};
     Cover covers_[device::kCopies + 1]{}; // The last slot holds kOwnPicture.
-    u32* listStart_{};
 
     // Cache pose matrices for the active view.
     std::vector<Matrix> made_;
@@ -138,6 +182,7 @@ private:
     Unit measured_[3]{}; // A zero row count disables the per-mesh transform.
     bool measures_{};
 
+    // Last values sent to the GPU.
     // Only restricted register fields can use a sentinel. RGBA values use all 32 bits.
     static constexpr u32 kUnknown = 0xDEADBEEF;
     u32 uniformMask_{};

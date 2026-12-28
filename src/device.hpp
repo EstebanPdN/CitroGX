@@ -15,7 +15,8 @@ constexpr unsigned kScreenWidth = 400, kScreenHeight = 240;
 
 // Open GSP before start(). Stop the builder before stop().
 // A GPU stall prevents restart. The LCD retains its last buffer between runs.
-bool start(void (*report)(const char* line));
+// Set post to reserve the glow targets. Startup succeeds without them.
+bool start(void (*report)(const char* line), bool post);
 void stop();
 
 // The rotated depth buffer stores 8 x 8 tiles. Each screen column has 256 words.
@@ -35,7 +36,15 @@ void* silhouettePlace();
 constexpr unsigned kMistX = 6, kMistY = 7;
 const Target& mist();
 void* mistPlace();
-u32 physical(const void* p); // Linear memory or VRAM.
+// Targets for post(). Numbers 0 and 3 hold a quarter of the screen texels, 1 and 2 a sixteenth.
+constexpr unsigned kGlows = 4;
+const Target& glow(unsigned n);
+void* glowPlace(unsigned n); // Null if start() did not reserve the targets.
+// The screen buffers in VRAM. Each holds 256 x 400 texels of four bytes.
+void* colorPlace();
+void* depthPlace();
+u32 physical(const void* p);           // Linear memory or VRAM.
+std::size_t linearLeft(const void* p); // Bytes to the end of linear memory. Zero outside it.
 // Release each allocation with releaseLinear() after its last GPU use.
 void* linear(std::size_t size, std::size_t align);
 void releaseLinear(void* p);

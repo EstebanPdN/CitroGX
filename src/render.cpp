@@ -94,29 +94,39 @@ Record& record() {
     return gRecords[gStep % kSteps];
 }
 
-// Build shared images and quad indices.
+// Build the shared images, the quad indices and the vertex programs.
 bool makeFixed() {
-    constexpr std::size_t kRamp = 256 * 8 * 2, kWhite = 8 * 8 * 2, kIndices = kQuads * 6 * 2;
-    constexpr auto size = 256 + kRamp + kWhite + kIndices + 4 * sizeof(Vertex);
+    constexpr unsigned kImages = 7 + device::kCopies + device::kGlows;
+    constexpr std::size_t kRecords = 512, kRamp = 256 * 8 * 2, kWhite = 8 * 8 * 2,
+                          kIndices = kQuads * 6 * 2;
+    static_assert(kImages * sizeof(native::Image) <= kRecords);
+    constexpr auto size = kRecords + kRamp + kWhite + kIndices + 4 * sizeof(Vertex);
     auto* memory = static_cast<u8*>(gFixedMemory = device::linear(size, 128));
     if (!memory) {
         return false;
     }
-    std::memset(memory, 0, 256);
-    static_assert((4 + device::kCopies) * sizeof(native::Image) <= 256);
+    std::memset(memory, 0, kRecords);
     auto* images = reinterpret_cast<native::Image*>(memory);
-    u8* pixels = memory + 256;
-    const auto image = [&](native::Image& t, unsigned width, unsigned widthLog2) {
-        t.format = native::PixelFormat::LA8;
+    u8* pixels = memory + kRecords;
+    // Describe one texture. A null place gives a null image.
+    // The zero dataSize keeps the image out of the VRAM cache.
+    const auto image = [&](native::PixelFormat format, unsigned widthLog2, unsigned heightLog2,
+                           const void* place, bool smooth = true) -> const native::Image* {
+        if (!place) {
+            return nullptr;
+        }
+        native::Image& t = *images++;
+        t.format = format;
         t.alpha = 2;
-        t.width = u16(width), t.height = 8;
-        t.widthLog2 = u8(widthLog2), t.heightLog2 = 3;
-        t.minFilter = t.magFilter = 1;
+        t.width = u16(1u << widthLog2), t.height = u16(1u << heightLog2);
+        t.widthLog2 = u8(widthLog2), t.heightLog2 = u8(heightLog2);
+        t.minFilter = t.magFilter = smooth;
         t.levels = 1;
-        t.dataSize = width * 16;
-        t.data = std::int32_t(pixels - reinterpret_cast<u8*>(&t));
+        t.data = std::int32_t(static_cast<const u8*>(place) - reinterpret_cast<u8*>(&t));
+        return &t;
     };
-    image(images[0], 256, 8);
+    using native::PixelFormat;
+    gFixed.fogRamp = image(PixelFormat::LA8, 8, 3, pixels);
     for (unsigned y = 0; y < 8; ++y) {
         for (unsigned x = 0; x < 256; ++x) {
             u8* p = pixels + native::texelIndex(x, y, 256) * 2;
@@ -124,7 +134,7 @@ bool makeFixed() {
         }
     }
     pixels += kRamp;
-    image(images[1], 8, 3);
+    gFixed.white = image(PixelFormat::LA8, 3, 3, pixels);
     std::memset(pixels, 255, kWhite);
     pixels += kWhite;
     auto* quads = reinterpret_cast<u16*>(pixels);
@@ -140,42 +150,23 @@ bool makeFixed() {
         quad[i] = {2 * u - 1, 2 * v - 1, -0.5f, u, v, {255, 255, 255, 255}};
     }
     gFixed.screenQuad = quad;
-    device::flush(memory, size);
-    gFixed.fogRamp = &images[0];
-    gFixed.white = &images[1];
+    device::flush(memory + kRecords, size - kRecords);
     gFixed.quads = quads;
 
-    for (unsigned i = 0; i < device::kCopies; ++i) {
-        native::Image& t = images[2 + i];
-        const bool half = Copy(i) == Copy::Soft, depth = Copy(i) == Copy::Depth;
-        t.format = half ? native::PixelFormat::RGB8 : native::PixelFormat::RGBA8;
-        t.widthLog2 = half ? 7 : 8, t.heightLog2 = half ? 8 : 9;
-        t.width = u16(1u << t.widthLog2), t.height = u16(1u << t.heightLog2);
-        t.minFilter = t.magFilter = !depth;
-        t.levels = 1;
-        t.data = std::int32_t(static_cast<u8*>(device::copyPlace(i)) - reinterpret_cast<u8*>(&t));
-        gFixed.copies[i] = &t;
-    }
-    native::Image& small = images[2 + device::kCopies];
-    small.format = native::PixelFormat::RGBA4;
-    small.alpha = 2;
-    small.widthLog2 = 8, small.heightLog2 = 9;
-    small.width = 256, small.height = 512;
-    small.minFilter = small.magFilter = 1;
-    small.levels = 1;
-    small.data =
-        std::int32_t(static_cast<u8*>(device::silhouettePlace()) - reinterpret_cast<u8*>(&small));
-    gFixed.silhouettes = &small;
-    gFixed.mist = nullptr;
-    if (device::mistPlace()) {
-        native::Image& mist = images[3 + device::kCopies];
-        mist.format = native::PixelFormat::RGBA8;
-        mist.alpha = 2;
-        mist.widthLog2 = device::kMistX, mist.heightLog2 = device::kMistY;
-        mist.width = device::mist().width, mist.height = device::mist().height;
-        mist.minFilter = mist.magFilter = mist.levels = 1;
-        mist.data = std::int32_t(static_cast<u8*>(device::mistPlace()) - reinterpret_cast<u8*>(&mist));
-        gFixed.mist = &mist;
+    gFixed.copies[unsigned(Copy::Soft)] =
+        image(PixelFormat::RGB8, 7, 8, device::copyPlace(unsigned(Copy::Soft)));
+    gFixed.copies[unsigned(Copy::Sharp)] =
+        image(PixelFormat::RGBA8, 8, 9, device::copyPlace(unsigned(Copy::Sharp)));
+    gFixed.copies[unsigned(Copy::Depth)] =
+        image(PixelFormat::RGBA8, 8, 9, device::copyPlace(unsigned(Copy::Depth)), false);
+    gFixed.silhouettes = image(PixelFormat::RGBA4, 8, 9, device::silhouettePlace());
+    gFixed.mist = image(PixelFormat::RGBA8, device::kMistX, device::kMistY, device::mistPlace());
+    gFixed.color = image(PixelFormat::RGBA8, 8, 9, device::colorPlace());
+    gFixed.texels = image(PixelFormat::RGBA8, 8, 9, device::colorPlace(), false);
+    gFixed.depth = image(PixelFormat::RGBA8, 8, 9, device::depthPlace(), false);
+    for (unsigned i = 0; i < device::kGlows; ++i) {
+        const unsigned small = i == 1 || i == 2;
+        gFixed.glow[i] = image(PixelFormat::RGBA8, 7 - small, 8 - small, device::glowPlace(i));
     }
 
     // Both entry points use one code upload.
@@ -230,7 +221,7 @@ void drawSlowly(unsigned picture, const Record& r) {
             const auto& b = *static_cast<const BatchEntry*>(e);
             std::snprintf(line, sizeof line, "cost %u %u %.1f batch %p %p %lu\n", picture, d, cost[d],
                           static_cast<const void*>(b.surface->look),
-                          static_cast<const void*>(b.surface->image[0]), b.count);
+                          static_cast<const void*>(b.surface->image[0]), (unsigned long)b.count);
         } else {
             std::snprintf(line, sizeof line, "cost %u %u %.1f kind %u\n", picture, d, cost[d],
                           unsigned(e->kind));
@@ -367,11 +358,11 @@ static u64 gWaitTicks;
 static ProjectionCheck gProjection;
 static float viewportWidth, viewportHeight;
 
-bool start(void (*report)(const char*)) {
+bool start(void (*report)(const char*), bool post) {
     if (gThread || device::stalled()) {
         return false;
     }
-    if (!device::start(report)) {
+    if (!device::start(report, post)) {
         return false;
     }
     gStepMemory = device::linear(kSteps * kStepBytes, 128);
@@ -1100,6 +1091,27 @@ MovingVertex* mistQuads(const Surface* surface, unsigned count) {
     }
     e->kind = Kind::Mist;
     return v;
+}
+
+bool postReady() {
+    return gFixed.glow[device::kGlows - 1];
+}
+void post(const Post& settings) {
+    // Clamp to the range of a combiner constant. Reject a value that is not a number.
+    const auto limit = [](float v, float most) { return v > 0 ? std::min(v, most) : 0.f; };
+    Post p = settings;
+    p.glow = postReady() ? limit(p.glow, 1) : 0;
+    p.corners = postReady() ? limit(p.corners, 1) : 0;
+    p.threshold = limit(p.threshold, 2);
+    for (float& t : p.tint) {
+        t = limit(t, 1);
+    }
+    if (p.glow <= 0 && p.corners <= 0 && !p.light) {
+        return;
+    }
+    if (auto* e = record().add<PostEntry>(Kind::Post)) {
+        e->settings = p;
+    }
 }
 
 void copyPicture(Copy copy, float x, float y, float width, float height, bool keep) {

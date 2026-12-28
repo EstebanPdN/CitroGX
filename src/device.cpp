@@ -57,8 +57,8 @@ void (*gReport)(const char*);
 void *gColor, *gDepth, *gCopy[kCopies], *gOutlines;
 float gClearTime, gListTime, gCopyTime;
 float gJobTime;
-Target gScreen, gSilhouettes, gMist;
-void* gMistPixels;
+Target gScreen, gSilhouettes, gMist, gGlows[kGlows];
+void *gMistPixels, *gGlowPixels[kGlows];
 void* gLcd[kLcdBuffers];
 u32 gFree; // One bit per free LCD buffer.
 int gPrevious = -1, gShown = -1, gPending = -1, gFilling = -1;
@@ -328,13 +328,21 @@ void checkStallLocked() {
     stallLocked();
 }
 
+void release(void*& p) {
+    if (p) {
+        vramFree(p);
+    }
+    p = nullptr;
+}
+
+void releaseGlows() {
+    for (void*& p : gGlowPixels) {
+        release(p);
+    }
+    std::fill(std::begin(gGlows), std::end(gGlows), Target{});
+}
+
 void releaseBuffers() {
-    const auto release = [](void*& p) {
-        if (p) {
-            vramFree(p);
-        }
-        p = nullptr;
-    };
     // The LCD still reads the last buffer. Reuse it at the next start.
     for (int i = 0; i < int(kLcdBuffers); ++i) {
         if (i != gShown) {
@@ -344,11 +352,26 @@ void releaseBuffers() {
     for (void*& p : gCopy) {
         release(p);
     }
+    releaseGlows();
     release(gMistPixels);
     release(gOutlines);
     release(gColor);
     release(gDepth);
     gScreen = gSilhouettes = gMist = {};
+}
+
+// Keep all glow targets or none.
+void allocateGlows() {
+    for (unsigned i = 0; i < kGlows; ++i) {
+        const bool large = i == 0 || i == 3;
+        const u16 width = large ? 128 : 64, height = large ? 256 : 128;
+        gGlowPixels[i] = vramMemAlign(width * height * 4, 128);
+        if (!gGlowPixels[i]) {
+            releaseGlows();
+            return;
+        }
+        gGlows[i] = {osConvertVirtToPhys(gGlowPixels[i]), gScreen.depth, width, height};
+    }
 }
 
 bool allocateBuffers() {
@@ -382,10 +405,7 @@ bool allocateBuffers() {
     if (gMistPixels && !(u32(gMistPixels) & 127)) {
         gMist = {osConvertVirtToPhys(gMistPixels), gScreen.depth, 1u << kMistX, 1u << kMistY};
     } else {
-        if (gMistPixels) {
-            vramFree(gMistPixels);
-        }
-        gMistPixels = nullptr;
+        release(gMistPixels);
         gMist = {};
     }
     return true;
@@ -393,7 +413,7 @@ bool allocateBuffers() {
 
 } // namespace
 
-bool start(void (*report)(const char*)) {
+bool start(void (*report)(const char*), bool post) {
     if (gActive || gStalled) {
         return false;
     }
@@ -403,6 +423,9 @@ bool start(void (*report)(const char*)) {
             report("Cannot allocate the GPU buffers.\n");
         }
         return false;
+    }
+    if (post) {
+        allocateGlows();
     }
     gReport = report;
     for (LightEvent& e : gListEvent) {
@@ -480,6 +503,18 @@ const Target& mist() {
 void* mistPlace() {
     return gMistPixels;
 }
+const Target& glow(unsigned n) {
+    return gGlows[n];
+}
+void* glowPlace(unsigned n) {
+    return n < kGlows ? gGlowPixels[n] : nullptr;
+}
+void* colorPlace() {
+    return gColor;
+}
+void* depthPlace() {
+    return gDepth;
+}
 void* silhouettePlace() {
     return gOutlines;
 }
@@ -490,6 +525,10 @@ void* copyPlace(unsigned copy) {
 u32 physical(const void* p) {
     const u32 v = u32(p), offset = v - __ctru_linear_heap;
     return offset < __ctru_linear_heap_size ? offset + gLinearPhysical : osConvertVirtToPhys(p);
+}
+std::size_t linearLeft(const void* p) {
+    const u32 offset = u32(p) - __ctru_linear_heap;
+    return offset < __ctru_linear_heap_size ? __ctru_linear_heap_size - offset : 0;
 }
 void* linear(std::size_t size, std::size_t align) {
     return linearMemAlign(size, align);
