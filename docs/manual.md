@@ -18,6 +18,11 @@ Keep the game simulation, animation rules and draw order in your application. Re
 | CitroGX | Store draw records, build commands and manage GPU work. |
 | PICA200 | Transform vertices, sample textures, combine colors and test pixels. |
 
+### Light and shadow helpers
+
+[Prepare normals and directional light](normals.md) for painted or jointed meshes.
+[Keep directional shadows stable](shadows.md) covers caster bounds, two-pass blending and the optional ETC1 mip guard. Hold B in the cube example to check a blend with generated textures.
+
 ### Check the boundary
 
 The library has no GX command decoder. It does not load a GameCube or Wii executable. Supply code that runs on ARM and data that the renderer can use. No disc, game SDK or game assets are necessary for the examples.

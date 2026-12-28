@@ -145,6 +145,7 @@ private:
     u32 stage_[6][5]{};
     u32 unit_[3][6]{};
     u32 units_{}, bools_{}, buffer_{}, bufferColor_{}, format_{}, entry_{};
+    u32 blendColor_{};
     u32 alphaTest_{}, operation_{}, blend_{}, logic_{}, depth_{}, cull_{}, marks_{}, markOperation_{};
     u32 access_{};
     float motion_{};

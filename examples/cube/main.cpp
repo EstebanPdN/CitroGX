@@ -1,4 +1,5 @@
 #include <citrogx/hand.hpp>
+#include <citrogx/shadow_cascade.hpp>
 #include <3ds.h>
 #include <cmath>
 #include <cstdint>
@@ -62,7 +63,7 @@ void writeCube(gx::Vertex* v) {
     face({-1, -1, -1}, {1, -1, -1}, {1, -1, 1}, {-1, -1, 1}, 255, 224, 112);
 }
 
-bool draw(const gx::Matrix& before, const gx::Matrix& now) {
+bool draw(const gx::Matrix& before, const gx::Matrix& now, bool preview) {
     gx::viewport(0, 0, 400, 240);
     gx::scissor(0, 0, 400, 240);
     gx::camera(gx::Slot::Scene, view, projection);
@@ -72,7 +73,7 @@ bool draw(const gx::Matrix& before, const gx::Matrix& now) {
     struct Cube {
         gx::Matrix before, now;
         gx::Pose pose;
-        gx::Surface surface;
+        gx::Surface surface, detail;
     };
     auto* cube = gx::keep<Cube>();
     auto* image = checker();
@@ -90,7 +91,21 @@ bool draw(const gx::Matrix& before, const gx::Matrix& now) {
     cube->surface = material::surface(look, pixels);
     cube->surface.image[0] = image;
     writeCube(vertices);
+    // Hold B to blend the detailed checker over its average at the same
+    // depth. Only the blend weight varies as the cube turns.
+    if (preview) {
+        auto* coarse = checker();
+        if (!coarse) return false;
+        auto* texels = static_cast<std::uint8_t*>(gx::pixelsOf(coarse));
+        for (unsigned i=0;i<64;++i) texels[i]=176;
+        cube->detail=cube->surface;
+        cube->surface.image[0]=coarse;
+        constexpr gx::shadow::Cascade split{.25f,.38f};
+        const float weight=split.nearWeight(.315f+.08f*now.m[0][0]);
+        if (!gx::shadow::overlay(cube->detail, weight)) return false;
+    }
     gx::batch(&cube->surface, &cube->pose, gx::Primitive::Quads, vertices, 24);
+    if (preview) gx::batch(&cube->detail, &cube->pose, gx::Primitive::Quads, vertices, 24);
     return true;
 }
 } // namespace
@@ -99,7 +114,7 @@ int main() {
     gfxInit(GSP_BGR8_OES, GSP_RGB565_OES, false);
     consoleInit(GFX_BOTTOM, nullptr);
     std::printf("\x1b[2;2HCitroGX Engine 1.0\x1b[4;2HTextured cube"
-                "\x1b[7;2HA      Pause or resume\x1b[9;2HSTART  Exit");
+                "\x1b[7;2HA      Pause or resume\x1b[8;2HB      Hold for shadow blend\x1b[9;2HSTART  Exit");
     if (!gx::start()) {
         std::printf("\x1b[12;2HRenderer startup failed.");
         while (aptMainLoop()) {
@@ -138,7 +153,7 @@ int main() {
             angle = std::fmod(angle + 0.024f, 2 * std::numbers::pi_v<float>);
         }
         const auto now = rotateY(angle);
-        ok = draw(before, now);
+        ok = draw(before, now, hidKeysHeld() & KEY_B);
         gx::endStep();
         if (!ok) {
             break;

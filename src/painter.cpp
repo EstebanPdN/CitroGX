@@ -1,6 +1,7 @@
 #include "painter.hpp"
 #include "matrix.hpp"
 #include "citrogx/hand.hpp"
+#include "citrogx/mip_range.hpp"
 
 #include <algorithm>
 #include <array>
@@ -267,7 +268,7 @@ void Painter::start() {
     w.run(reg::AlphaTest, tests, 4);
     w.one(reg::FaceCulling, cull_ = 0);
     w.one(reg::GasDepthFunction, 0, 8);
-    w.one(reg::BlendColor, 0);
+    w.one(reg::BlendColor, blendColor_ = 0);
     w.one(reg::BlendFunction, blend_ = kNoBlend);
     w.one(reg::LogicOperation, logic_ = 0);
     w.one(reg::ColorOperation, operation_ = kBlending, 7);
@@ -544,6 +545,7 @@ void Painter::pixels(const Surface& s) {
     set(reg::FaceCulling, p.cull, cull_);
     set(reg::AlphaTest, p.alphaTest, alphaTest_);
     set(reg::DepthColorMask, p.depth, depth_);
+    set(reg::BlendColor, u32(s.blendAlpha) << 24, blendColor_);
     set(reg::BlendFunction, p.blend, blend_);
     set(reg::LogicOperation, p.logic, logic_);
     set(reg::ColorOperation, p.operation, operation_, 7);
@@ -551,7 +553,7 @@ void Painter::pixels(const Surface& s) {
 
 void Painter::image(unsigned unit, const Image& t, bool divided) {
     static constexpr u32 wrap[4]{0, 2, 3, 0}; // Edge, repeat, mirror
-    const unsigned levels = t.levels > 1 ? std::min<unsigned>(t.levels - 1u, (t.maxLevel + 7u) / 8) : 0;
+    const unsigned levels = lastMip(t, t.flags & ImageGuardMip);
     const u32 v[6]{
         0,
         1u << (16 + t.widthLog2) | 1u << t.heightLog2,
@@ -561,7 +563,7 @@ void Painter::image(unsigned unit, const Image& t, bool divided) {
             (levels && t.minFilter >= 4 && (t.flags & ImageBlended || gBlendLevels) ? 1u << 24 : 0u) |
             (divided ? 3u << 28 : 0u),
         (u32(int(t.levelBias) * 256 / 100) & 0x1FFF) | levels << 16 |
-            (levels ? u32(t.minLevel / 8) << 24 : 0u),
+            (std::min(levels, unsigned(t.minLevel / 8)) << 24),
         video_.image(reinterpret_cast<const u8*>(&t) + t.data, t.dataSize,
                      native::bitsPerPixel(t.format) == 4) >>
             3,
