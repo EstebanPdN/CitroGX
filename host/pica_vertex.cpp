@@ -313,6 +313,7 @@ void Gpu::draw(bool indexed) {
     if (registers_[GeometryStage] & 3) {
         lacks("a geometry program");
     }
+    checkImages();
     if (onDraw && !onDraw(*this)) {
         return;
     }

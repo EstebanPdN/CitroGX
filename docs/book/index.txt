@@ -1,0 +1,163 @@
+3dbrew
+address, multiple of 128: multiple of 128, alignment
+alpha of the screen: alpha of the screen, alpha of the target
+alpha test: alpha test
+ambient light: ambient light, ambient
+attribute: attribute, attributes
+Azahar
+background: sky
+batch(): batch\(
+beginStep(): beginStep\(
+black bars: black bars, bars
+blend: blend, blends, blending
+bloom: bloom
+blur: blur, blurs, blurred
+bone: bone, bones, skeleton
+box, test of a: boxes, six planes, one box
+bright pass: bright pass, bright part
+buffer of the combiner: buffer
+byte of the depth: middle byte, high byte, low byte
+cache of textures: texture cache
+camera(): camera\(
+castle: castle
+clear: clear, clears
+clip plane: clip plane, clipping
+clouds: clouds, cloud
+cluster: cluster, clusters
+combiner: combiner, combiners
+command list: command list, command lists
+constant: constant, constants
+converter: converter
+copy of the depth: copyDepth\(, depth copy, copy of the depth
+copy of the picture: copyPicture\(, copy of the picture
+corner shade: corner shade, shade
+cube, example: cube
+culling: culling, back sides, front side
+curve of the fog: curve, curves
+cut of the camera: cuts from one camera, jumps, small jump
+depth buffer: depth buffer, depth target
+depth of field: depth of field, soft copy
+depth test: depth test
+devkitPro: devkitPro, DEVKITPRO, DEVKITARM
+device: device
+dust: dust
+emulator: emulator
+Epona: Epona
+error of the software: mean difference
+ETC1: ETC1, ETC1A4
+far persons: far persons
+fault: fault, faults
+fill: fill, fills
+filter: filter, linear read
+fire: fire, fires, flame, flames
+flat(): flat\(
+float24: float24
+flush: flush, flushes
+fog: fog
+fragment lighting: fragment lighting, light unit
+GameCube: GameCube
+gas: gas
+gc3ds
+geometry program: geometry program, geometry programs, geometry part
+grass: grass
+grid: grid, grids
+ground: ground
+group of matrices: groups, palette
+GX: GX
+HD mode: HD mode
+HILO8
+HOME: HOME
+hot air: hot air
+index: indices
+interface: interface
+interrupt: interrupt, interrupts
+job: job, jobs
+keepImage(): keepImage\(
+lamp: lamp, lamps
+lantern: lantern
+LCD: LCD
+leaves: leaves, leaf
+letters: letters, letter
+level bias: bias
+light map: light map, light maps
+light, soft: soft light, vertex light
+linear memory: linear memory
+lines on the water: lines
+Link: Link
+look: look, looks
+main memory: main memory
+marks: marks, mark
+matrix: matrix, matrices
+Midna: Midna
+middle picture: middle picture, middle pictures
+mipmaps: mipmaps, small levels
+mist: mist
+model of the cost: Model, formula
+movement(): movement\(
+native format: native format
+near plane: near plane
+night: night
+noise: noise
+normal: normal, normals
+numbers(): numbers\(
+occlusion: occlusion
+Old Nintendo 3DS: Old Nintendo 3DS
+opacity: opacity
+outline: outline, outlines
+overdraw: overdraw
+painter: painter
+particle: particle, particles, dust, smoke
+picture on its side: on its side, turned
+pixel state: pixel state
+pose: pose, poses
+procedural texture: procedural texture, procedural textures
+projection: projection
+projective texture: projective texture, projector
+ramp: ramp, ramps
+raster: raster
+record: record, records
+reflection: reflection, reflections
+refraction: refraction
+register: register, registers
+RGBA8: RGBA8
+round shadow: round shadow, soft dark disc, disc
+Rusl: Rusl
+scissor: scissor
+shadow map: map
+shadow volume: volume, volumes
+shine: shine, shiny
+silhouette: silhouette, silhouettes
+skin: skin
+smoke: smoke
+software PICA200: software PICA200
+spark: spark, sparks
+spring: spring
+stage: stage, stages
+start(): start\(
+stencil: stencil
+stop of the GPU: GPU stops, stopped, GPU stop
+sun: sun
+surface: surface, surfaces
+target: target, targets
+test on a computer: tests/pictures, ctest, reference
+texel: texel, texels
+texture coordinate: texture coordinate, texture coordinates
+texture copy: texture copy, texture copies
+texture level: level, levels
+texture unit: texture unit, texture units, unit 0
+The Wind Waker: Wind Waker
+thread: thread, threads
+tile: tile, tiles
+toon light: toon
+transfer: transfer, transfers
+trees: tree, trees
+Twilight Princess: Twilight Princess
+vertex color: vertex color, vertex colors, color of the vertices
+vertex program: vertex program, vertex programs
+viewport: viewport
+village: village
+VRAM: VRAM
+water: water
+wave: wave, waves
+wolf: wolf
+worker: worker

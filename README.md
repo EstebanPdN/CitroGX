@@ -2,30 +2,143 @@
   <img src="docs/brand/header.svg" width="100%" alt="CitroGX Engine 1.0 for Nintendo 3DS">
 </p>
 
-# CitroGX Engine 1.0
+<p align="center">
+  <strong>A C++20 renderer that writes native PICA200 command lists for Nintendo 3DS.</strong>
+</p>
 
-CitroGX is a C++20 graphics library for Nintendo 3DS. It records draws and builds native PICA200 command lists.
+<p align="center">
+  <a href="https://github.com/EstebanPdN/CitroGX/releases/download/v1.0/CitroGX-Engine-1.0.pdf">Book (PDF)</a> ·
+  <a href="docs/book/README.md">Read online</a> ·
+  <a href="#examples">Examples</a> ·
+  <a href="#build">Build</a> ·
+  <a href="https://github.com/EstebanPdN/CitroGX/releases/tag/v1.0">Download</a> ·
+  <a href="CHANGELOG.md">Changes</a>
+</p>
 
-Use it to replace the graphics code in a GameCube or Wii source port. Keep the simulation and draw order in your application. Prepare meshes, images and materials on the host. At run time, supply the camera, poses and surfaces.
+<p align="center">
+  <a href="https://estebanpdn.github.io/"><img src="docs/images/website.svg" width="142" height="46" alt="Esteban’s Forge"></a>
+  <a href="https://discord.com/servers/esteban-s-forge-1533248895663210506"><img src="docs/images/discord-official.svg" width="166" height="46" alt="Join the Discord community"></a>
+  <a href="https://www.patreon.com/c/EstebanPdN"><img src="docs/images/patreon.svg" width="216" height="46" alt="Support EstebanPdN on Patreon"></a>
+</p>
 
-CitroGX does not decode GX commands, run a disc image or convert a game. The examples generate all their data.
+CitroGX records draw calls for each game step. A second thread builds the command lists. Use it for a source port of a GameCube or Wii game, or for a new 3DS program.
 
-**[Developer manual (PDF)](https://github.com/EstebanPdN/CitroGX/releases/download/v1.0/CitroGX-Engine-1.0.pdf)** · [Read online](docs/manual.md) · [Download examples](https://github.com/EstebanPdN/CitroGX/releases/tag/v1.0) · [Changes](CHANGELOG.md)
+<p>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/frame-still.webp">
+    <img src="docs/images/frame.webp" width="100%" alt="One frame of Twilight Princess as six sheets of glass: sky, ground, trees, people, shadows and interface. The screen at the top right fills when a sheet comes in">
+  </picture>
+</p>
 
-## Run the examples
+This is one frame of *Twilight Princess* in its 3DS port, where the renderer started. Each sheet holds the draws of one group. The screen shows the picture after each group.
 
-Open either `.3dsx` file in Azahar. Press **A** to pause or resume. Press **START** to exit.
+## What it does
 
-| [Triangle](examples/triangle/main.cpp) | [Cube](examples/cube/main.cpp) |
-| :---: | :---: |
-| <img src="docs/triangle.png" width="280" alt="A triangle with interpolated vertex colors"> | <img src="docs/cube.png" width="280" alt="A rotating cube with a checker texture"> |
-| Vertex colors and a flat projection | Perspective, depth, texture and pose interpolation |
+<table>
+  <tr>
+    <td width="50%" valign="top"><strong>Native command lists</strong><br>The engine writes the registers of the GPU. It does not translate GX commands while the game runs.</td>
+    <td width="50%" valign="top"><strong>Two threads</strong><br>The game records a step while a worker builds the lists of the step before it.</td>
+  </tr>
+  <tr>
+    <td valign="top"><strong>60 pictures from 30 steps</strong><br>A draw has the pose of two steps. The engine draws the picture between them.</td>
+    <td valign="top"><strong>Materials in C++</strong><br>Constant expressions set the six combiner stages, the tests and the blend.</td>
+  </tr>
+  <tr>
+    <td valign="top"><strong>Textures and meshes in VRAM</strong><br>The engine copies the data in use to VRAM, where the GPU reads it faster.</td>
+    <td valign="top"><strong>Bloom and ambient occlusion</strong><br>One call adds the two effects to the finished scene.</td>
+  </tr>
+  <tr>
+    <td valign="top"><strong>Shadows and marks</strong><br>The GPU draws the outlines of eight bodies in each step. Eight stencil bits select pixels.</td>
+    <td valign="top"><strong>A PICA200 for your computer</strong><br>A software model of the GPU draws the examples and tests each change without a console.</td>
+  </tr>
+</table>
 
-Both captures come from Azahar. Version 1.0 targets New Nintendo 3DS. The standalone examples have no physical console test results yet.
+## Effects
 
-## Build from source
+<p>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/effects-still.webp">
+    <img src="docs/images/effects.webp" width="100%" alt="Five effects, one after the other: shadows, water, depth of field, bloom and ambient occlusion. A line goes across each picture and turns the effect on">
+  </picture>
+</p>
 
-Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the 3DS development tools. Check that `DEVKITPRO` points to the installation. Use CMake 3.21 or later, Ninja and Python 3.9 or later.
+The PICA200 has no programmable pixel shaders. The book shows how to make each effect with a series of draws.
+
+| Effect | How it operates | Chapter |
+| :--- | :--- | :--- |
+| **Shadows** | The GPU draws the outline of a body from the direction of the light. It lays this picture on the ground. | [25](docs/book/25-shadows.md) |
+| **Water** | Two images move across each other and make lines of light. A copy of the screen shows the bed. | [29](docs/book/29-water.md) |
+| **Depth of field** | A small soft copy covers the pixels that are far away. The depth buffer selects them. | [28](docs/book/28-depth-of-field.md) |
+| **Bloom** | The bright pixels go to a small target. Draws with an offset make them wide, and a last draw adds them. | [26](docs/book/26-bloom.md) |
+| **Ambient occlusion** | The depth buffer shows where the corners are. Seven small draws make them darker. | [27](docs/book/27-occlusion.md) |
+
+## Examples
+
+The examples generate all shapes and textures. You need no game files.
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><p><a href="examples/triangle/main.cpp"><img src="docs/images/triangle.webp" width="100%" alt="A triangle with a red, a green and a blue corner"></a></p><p><strong><a href="examples/triangle/main.cpp">Triangle</a></strong><br>One draw with vertex colors. <a href="docs/book/12-first-triangle.md">Chapter 12</a></p></td>
+    <td width="50%" valign="top"><p><a href="examples/cube/main.cpp"><img src="docs/images/cube.webp" width="100%" alt="A cube with a pattern of squares"></a></p><p><strong><a href="examples/cube/main.cpp">Cube</a></strong><br>Perspective, depth, one texture and 60 pictures from 30 steps. <a href="docs/book/13-cube.md">Chapter 13</a></p></td>
+  </tr>
+  <tr>
+    <td valign="top"><p><a href="examples/materials/main.cpp"><img src="docs/images/materials.webp" width="100%" alt="One robot with six materials: image, light, image and light, steps, metal and ghost"></a></p><p><strong><a href="examples/materials/main.cpp">Materials</a></strong><br>Six materials on one model. <a href="docs/book/14-materials.md">Chapter 14</a></p></td>
+    <td valign="top"><p><a href="examples/scenes/island.cpp"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/island-still.webp"><img src="docs/images/island.webp" width="100%" alt="An island with a lighthouse by day, at dusk and at night. The sea moves"></picture></a></p><p><strong><a href="examples/scenes/island.cpp">Effects: Violet Cay</a></strong><br>Toon light, a sea that moves, stencil shadows and beams of light. <a href="docs/book/29-water.md">Chapter 29</a></p></td>
+  </tr>
+  <tr>
+    <td valign="top"><p><a href="examples/scenes/room.cpp"><img src="docs/images/room.webp" width="100%" alt="A room at night with a lamp, a stove, a keeper and a robot"></a></p><p><strong><a href="examples/scenes/room.cpp">Effects: Keeper’s room</a></strong><br>Two lamps, bloom and dark corners. <a href="docs/book/27-occlusion.md">Chapter 27</a></p></td>
+    <td valign="top"><p><a href="examples/scenes/cave.cpp"><img src="docs/images/cave.webp" width="100%" alt="A fire in a cave by the sea, with mist on the ground"></a></p><p><strong><a href="examples/scenes/cave.cpp">Effects: Sea cave</a></strong><br>Mist, and hot air above a fire. <a href="docs/book/30-refraction.md">Chapter 30</a></p></td>
+  </tr>
+</table>
+
+Get the four `.3dsx` files from the [release](https://github.com/EstebanPdN/CitroGX/releases/tag/v1.0) and open them in Azahar. Press **START** to exit. In Triangle, Cube and Materials, press **A** to pause or resume.
+
+The last three scenes are part of [Effects](examples/effects/main.cpp). Try the same scene with and without each effect.
+
+| Control | Action in Effects |
+| :--- | :--- |
+| **L** or **R** | Select the previous or next scene. |
+| **X** | Change the time of day on Violet Cay. |
+| **A**, **B**, **Y** | Switch bloom, ambient occlusion or light above white on or off. |
+| **D-Pad Up** or **Down** | Add or remove one layer. |
+| **Circle Pad** | Move the camera around the scene. |
+
+## One draw
+
+```cpp
+#include <citrogx/hand.hpp>
+
+namespace gx = citrogx;
+using namespace gx::hand;
+
+// The color of the vertices. No image, no light and no depth test.
+constexpr auto color = look({{keep(Raster), keep(Raster)}});
+constexpr auto material = surface(color, pixels(Opaque, NoDepth));
+constexpr float screen[4][4]{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
+
+void triangle() {
+    gx::beginStep(1);
+    gx::viewport(0, 0, 400, 240);
+    gx::scissor(0, 0, 400, 240);
+    gx::flat(screen);
+    gx::clearColor(0x101526FF);
+    if (auto* v = gx::vertices<gx::PlainVertex>(3)) {
+        v[0] = {0.00f, 0.80f, -0.5f, {255, 32, 32, 255}};
+        v[1] = {0.42f, -0.40f, -0.5f, {32, 255, 32, 255}};
+        v[2] = {-0.42f, -0.40f, -0.5f, {32, 32, 255, 255}};
+        gx::batch(&material, gx::eye(), gx::Primitive::Triangles, v, 3);
+    }
+    gx::endStep();
+}
+```
+
+Call `gx::start()` once. If it returns `true`, call `triangle()` in the main loop. Call `gx::stop()` before you exit. [Chapter 12](docs/book/12-first-triangle.md) gives the purpose of each line.
+
+## Build
+
+1. Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the 3DS tools. Make sure that `DEVKITPRO` gives its folder.
+2. Install CMake 3.21, Ninja and Python 3.9, or later versions.
+3. Build the library and the examples:
 
 ```sh
 git clone --branch v1.0 https://github.com/EstebanPdN/CitroGX.git
@@ -35,39 +148,82 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
 cmake --build build
 ```
 
-The build creates `build/libcitrogx.a`, `build/triangle.3dsx` and `build/cube.3dsx`. It assembles and checks the vertex programs before it compiles the library.
+The build writes `build/libcitrogx.a` and one `.3dsx` file for each example.
 
-## Add CitroGX to a port
+### Draw on a computer
 
-Put the source in `external/CitroGX`. Enable C and C++ in the parent project. Replace `port` with the name of your existing target.
+The software PICA200 reads the same command lists as the console. It uses `picasso` from devkitPro.
+
+```sh
+cmake -S host -B build/host -G Ninja
+cmake --build build/host
+build/host/effects 6 room.png 2 R
+```
+
+The last command runs six steps. It simulates **R** on the first step and saves an 800 × 480 picture. Use a positive step count and a scale from 1 to 64. Memory use increases with the square of the scale. [Chapter 20](docs/book/20-software-pica.md) shows how to see one draw or one buffer.
+
+### Add the engine to a port
+
+Put the source in `external/CitroGX`. Replace `port` with the name of your target.
 
 ```cmake
 add_subdirectory(external/CitroGX)
 target_link_libraries(port PRIVATE CitroGX::CitroGX)
 ```
 
-Start with [one draw](examples/triangle/main.cpp). Then replace one source material. Compare the same pose and camera before you change another draw.
+| Header | Use |
+| :--- | :--- |
+| [render.hpp](include/citrogx/render.hpp) | Record steps, cameras, meshes, batches and copies of the screen |
+| [hand.hpp](include/citrogx/hand.hpp) | Write a material in C++ |
+| [post.hpp](include/citrogx/post.hpp) | Add bloom, ambient occlusion and light above white |
+| [native_format.h](include/citrogx/native_format.h) | Write a converter for models and images |
+| [parameters.hpp](include/citrogx/parameters.hpp) | Set the colors of a material |
+| [cadence.hpp](include/citrogx/cadence.hpp) | Measure the pictures on the LCD and select a rate |
+| [zone.hpp](include/citrogx/zone.hpp), [mist.hpp](include/citrogx/mist.hpp) | Draw light with the stencil bits, and mist in a small target |
+| [audit.hpp](include/citrogx/audit.hpp) | Keep the command lists for an examination |
 
-| Task | Interface |
-| --- | --- |
-| Record a step, set a camera or submit a mesh | [render.hpp](include/citrogx/render.hpp) |
-| Define texture operations, blending and depth | [hand.hpp](include/citrogx/hand.hpp) |
-| Write a model or image converter | [native_format.h](include/citrogx/native_format.h) |
-| Set color parameters | [parameters.hpp](include/citrogx/parameters.hpp) |
-| Measure presentation and select a rate | [cadence.hpp](include/citrogx/cadence.hpp) |
-| Apply a stencil mask or draw mist | [zone.hpp](include/citrogx/zone.hpp) and [mist.hpp](include/citrogx/mist.hpp) |
-| Retain command lists for diagnosis | [audit.hpp](include/citrogx/audit.hpp) |
+## The book
+
+<p>
+  <a href="docs/book/README.md"><img src="docs/images/book.webp" width="100%" alt="The cover and four pages from the CitroGX developer manual"></a>
+</p>
+
+The book shows how the 3DS draws a picture. It breaks down real frames from two games, one draw at a time.
+
+| Part | Content |
+| :--- | :--- |
+| [The machine](docs/book/01-one-picture.md) | The PICA200 from the command list to the LCD, and what each part costs |
+| [The engine](docs/book/11-architecture.md) | The records, the lists, the materials, the caches and the software PICA200 |
+| [The effects](docs/book/21-fog.md) | Fog, toon light, shadows, bloom, occlusion, depth of field, water, refraction and mist |
+| [The games](docs/book/33-woods.md) | Full frames of *Twilight Princess* and *The Wind Waker*, one draw at a time |
+| [Appendices](docs/book/a-registers.md) | Registers, combiner equations, formats, GX to PICA200, functions and test results |
+
+**[Download the PDF](https://github.com/EstebanPdN/CitroGX/releases/download/v1.0/CitroGX-Engine-1.0.pdf)** or [read it online](docs/book/README.md).
 
 ## Limits
 
-- One top-screen view at 400 by 240 pixels. The application controls the lower screen.
-- Three 2D texture units and six combiner stages per pass. Each group can use 20 matrices.
-- Three step records and four command buffers use 7 MiB of linear memory. Other allocations require more space.
-- One recording thread. Keep referenced data valid until the GPU finishes the step.
-- Supply validated native records. The renderer trusts model offsets and index ranges.
+- The target is the New Nintendo 3DS. We tested the four examples in Azahar. We have yet to test them on a physical console.
+- The engine draws one view of 400 by 240 pixels on the top screen. The program controls the bottom screen.
+- A pass has three textures and six combiner stages. A group of triangles can use 20 matrices.
+- Three records and four command buffers use 7 MiB of linear memory. Bloom and occlusion use 320 KiB of VRAM.
+- One thread records. Keep the data of a draw until the GPU completes the step.
+- The renderer does not check the offsets and the index ranges of a model. Check them in the converter.
 
-## Development
+## Repository
 
-Read the [contribution guide](CONTRIBUTING.md) before you bring a change from a port. Run the host tests and build both examples.
+| Folder | Content |
+| :--- | :--- |
+| [include/citrogx](include/citrogx) | The public headers |
+| [src](src) | The engine and its vertex programs |
+| [host](host) | The software PICA200 and the computer build |
+| [examples](examples) | Four programs. `scenes` has their shapes, textures and scenes |
+| [tests](tests) | Tests of the formats, the vertex programs and the pictures |
+| [docs/book](docs/book) | The source of the book |
 
-[MIT license](LICENSE) · [Origin and dependencies](THIRD_PARTY.md)
+Read the [contribution guide](CONTRIBUTING.md) before you send a change.
+
+## License
+
+EstebanPdN made CitroGX. This project was developed with the help of [OpenAI Codex](https://openai.com/codex/) and [Claude Code](https://claude.com/product/claude-code).
+
+The engine, the examples and the text of the book have the [MIT license](LICENSE). The license excludes the game images. See [Origin and dependencies](THIRD_PARTY.md) for the sources and licenses.

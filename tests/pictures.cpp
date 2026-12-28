@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <initializer_list>
 
 namespace {
@@ -93,7 +94,7 @@ void face(const gx::Surface& s, Point a, Point b, Point c, Point d, Rgba color) 
 
 // ---- Numbers ----
 
-// Draw one cell for each pair of bytes. The material reads them from C0 and C1.
+// Draw one cell for each pair of bytes. The material reads them from C0 and C1, or from raster red and green.
 template <class Expected> bool combines(const native::Look& material, Expected&& expected) {
     constexpr unsigned kCell = 8, kAcross = 400 / kCell, kDown = 240 / kCell;
     const auto one = [](unsigned i) { return std::uint8_t(i * 37 % 256); };
@@ -105,7 +106,7 @@ template <class Expected> bool combines(const native::Look& material, Expected&&
             std::fill_n(s.colors.color[0], 4, std::int16_t(one(i)));
             std::fill_n(s.colors.color[1], 4, std::int16_t(two(i)));
             rectangle(s, float(i % kAcross * kCell), float(i / kAcross * kCell), kCell, kCell, 0.5f,
-                      {});
+                      {one(i), two(i), 0, 255});
         }
     });
     CHECK(p && gx::numbers().lost == 0);
@@ -147,6 +148,75 @@ bool combinerClampsAfterEachStage() {
     return true;
 }
 
+// The calculations in Appendix B of the manual.
+bool stagesGiveOtherOperations() {
+    constexpr Arg a = redOf(Raster), b = greenOf(Raster);
+    constexpr Half alpha = keep(Fixed), again = fourfold(keep(Before));
+    using u = unsigned;
+    static constexpr auto lower = look({{subtract(a, b), alpha}, {subtract(a, Before), alpha}});
+    CHECK(combines(lower, [](u x, u y) { return std::min(x, y); }));
+    static constexpr auto higher = look({{subtract(a, b), alpha}, {add(Before, b), alpha}});
+    CHECK(combines(higher, [](u x, u y) { return std::max(x, y); }));
+    static constexpr auto difference = keeping(
+        look({{subtract(a, b), alpha}, {subtract(b, a), alpha}, {add(Before, Kept), alpha}}), 0);
+    CHECK(combines(difference, [](u x, u y) { return x > y ? x - y : y - x; }));
+    static constexpr auto above =
+        look({{fourfold(subtract(a, b)), alpha}, {again, alpha}, {again, alpha}, {again, alpha}});
+    CHECK(combines(above, [](u x, u y) { return x > y ? 255 : 0; }));
+    static constexpr auto sum = look({{subtract(a, inverse(b)), alpha}});
+    CHECK(combines(sum, [](u x, u y) { return x + y > 255 ? x + y - 255 : 0; }));
+    static constexpr auto screened =
+        look({{times(inverse(a), inverse(b)), alpha}, {keep(inverse(Before)), alpha}});
+    CHECK(combines(screened, [](u x, u y) { return 255 - ((255 - x) * (255 - y) + 127) / 255; }));
+    static constexpr auto lamps = look({{addTimes(a, b, Fixed), alpha, all(native::P_Eighth + 4)}});
+    CHECK(combines(lamps, [](u x, u y) { return (std::min(x + y, 255u) * 128 + 127) / 255; }));
+    return true;
+}
+
+// look() rejects this stage, so change the registers of a correct one.
+bool combinerReadsTwoOutsideOperands() {
+    static constexpr auto wrong = [] {
+        native::Look l =
+            look({{keep(Fixed), keep(Fixed), C0}, {mix(Raster, Image0, Fixed), keep(Before)}});
+        l.stage[1].source &= ~0xF00u;                                // The third source is the raster.
+        l.stage[1].operand = (l.stage[1].operand & ~0xF00u) | 0x200; // Its operand is alpha.
+        return l;
+    }();
+    const auto p = host::draw([] {
+        pixelView();
+        auto* image = gx::keepImage(native::PixelFormat::L8, 3, 3);
+        if (!image) {
+            return;
+        }
+        std::fill_n(static_cast<std::uint8_t*>(gx::pixelsOf(image)), 64, std::uint8_t(100));
+        gx::Surface s = surface(wrong, pixels(Opaque, NoDepth));
+        s.image[0] = image;
+        std::fill_n(s.colors.color[0], 4, std::int16_t(64));
+        rectangle(s, 0, 0, 16, 16, 0.5f, {200, 200, 200, 255});
+    });
+    CHECK(p);
+    // With the alpha of the raster the result is 100. The GPU uses the 64 of the stage before.
+    CHECK(at(p, 8, 8)[0] == 174);
+    return true;
+}
+
+// Stage 0 has no stage before it. 3dbrew gives this rule.
+bool firstStageReadsItsThirdOperand() {
+    static constexpr auto first = [] {
+        native::Look l = look({{keep(Fixed), keep(Fixed), C0}});
+        l.stage[0].source = (l.stage[0].source & ~0xF0Fu) | 0x00F; // The stage before, -, the raster.
+        return l;
+    }();
+    const auto p = host::draw([] {
+        pixelView();
+        rectangle(surface(first, pixels(Opaque, NoDepth)), 0, 0, 16, 16, 0.5f, {200, 100, 50, 255});
+    });
+    CHECK(p);
+    const auto c = at(p, 8, 8);
+    CHECK(c[0] == 200 && c[1] == 100 && c[2] == 50);
+    return true;
+}
+
 bool filterUsesSixBitWeights() {
     // Two texels across 128 pixels: 0 on the left, 255 on the right.
     const auto p = host::draw([] {
@@ -180,6 +250,120 @@ bool filterUsesSixBitWeights() {
     }
     CHECK(at(p, 10, 8)[0] == 0 && at(p, 250, 8)[0] == 255);
     CHECK(at(p, 128, 8)[0] == 255 * 32 >> 6);
+    return true;
+}
+
+// The chip counts texels with 16 bits. An image of 256 texels can repeat 128 times.
+bool texelCounterStopsAtItsEnd() {
+    const auto p = host::draw([] {
+        pixelView();
+        auto* image = gx::keepImage(native::PixelFormat::L8, 8, 3);
+        if (!image) {
+            return;
+        }
+        image->wrapS = 1; // Repeat
+        auto* texels = static_cast<std::uint8_t*>(gx::pixelsOf(image));
+        for (unsigned y = 0; y < 8; ++y) {
+            for (unsigned x = 0; x < 256; ++x) {
+                texels[native::texelIndex(x, y, 256)] = std::uint8_t(x);
+            }
+        }
+        static constexpr auto material = look({{keep(Image0), keep(Image0)}});
+        gx::Surface s = surface(material, pixels(Opaque, NoDepth));
+        s.image[0] = image;
+        rectangle(s, 0, 0, 128, 16, 0.5f, {}, 127, 0, 129, 1); // One pixel covers four texels.
+    });
+    CHECK(p);
+    for (unsigned x = 0; x < 128; ++x) {
+        const int expected = x < 64 ? int(4 * x + 2) : 255;
+        CHECK(std::abs(int(at(p, x, 8)[0]) - expected) <= 2);
+    }
+    return true;
+}
+
+// The light and the quarter that the engine adds give 26.9 to the left corners and 27.9 to the right
+// corners. The chip cuts them to 26 and 27 before it mixes them.
+bool cornersLoseTheirFraction() {
+    const auto p = host::draw([] {
+        pixelView();
+        gx::Surface s = surface(kFlat, pixels(Opaque, NoDepth));
+        s.channel[0] |= native::ChannelLit;
+        std::fill_n(s.colors.ambient, 3, 252);
+        auto* v = gx::quads<gx::PlainVertex>(gx::keepSurface(s), gx::eye());
+        if (!v) {
+            return;
+        }
+        v[0] = {0, 0, 0.5f, {27, 27, 27, 255}};
+        v[1] = {200, 0, 0.5f, {28, 28, 28, 255}};
+        v[2] = {200, 8, 0.5f, {28, 28, 28, 255}};
+        v[3] = {0, 8, 0.5f, {27, 27, 27, 255}};
+    });
+    CHECK(p);
+    for (unsigned x = 0; x < 200; ++x) {
+        CHECK(at(p, x, 4)[0] == 26);
+    }
+    return true;
+}
+
+// Draw an image of 64 x 64 texels with four levels: gray 40, 100, 160 and 220. The image is on its
+// corner. From one pixel to the next, s and t both change by the same number of texels.
+unsigned levelGray(float texels, std::int16_t bias = 0, bool mix = false) {
+    const auto p = host::draw([&] {
+        pixelView();
+        // The memory of 64 x 128 texels holds all levels.
+        auto* image = gx::keepImage(native::PixelFormat::L8, 6, 7);
+        auto* v = gx::vertices<gx::Vertex>(4);
+        if (!image || !v) {
+            return;
+        }
+        image->height = 64, image->heightLog2 = 6;
+        image->levels = 4, image->maxLevel = 3 * 8, image->levelBias = bias;
+        if (mix) {
+            image->minFilter = 5, image->flags |= native::ImageBlended;
+        }
+        image->wrapS = image->wrapT = 1; // Repeat
+        auto* to = static_cast<std::uint8_t*>(gx::pixelsOf(image));
+        for (unsigned level = 0; level < 4; ++level) {
+            const unsigned size = 64u >> level;
+            std::fill_n(to, size * size, std::uint8_t(40 + 60 * level));
+            to += size * size;
+        }
+        static constexpr auto material = look({{keep(Image0), keep(Image0)}});
+        gx::Surface s = surface(material, pixels(Opaque, NoDepth));
+        s.image[0] = image;
+        const float k = texels / 64;
+        for (unsigned i = 0; i < 4; ++i) {
+            const float x = i == 1 || i == 2 ? 40 : 0, y = i < 2 ? 0 : 40;
+            v[i] = {x, y, 0.5f, k * (x + y), k * (x - y), {}};
+        }
+        gx::batch(gx::keepSurface(s), gx::eye(), gx::Primitive::Quads, v, 4);
+    });
+    return at(p, 20, 20)[0];
+}
+
+bool levelComesFromTheLargestChange() {
+    // The change of s and t together is 1.7 texels. Its length would select level 1.
+    CHECK(levelGray(0.9f) == 40 && levelGray(1.2f) == 40);
+    CHECK(levelGray(1.6f) == 100 && levelGray(2.5f) == 100);
+    CHECK(levelGray(3.2f) == 160);
+    return true;
+}
+
+bool levelBiasHasALimit() {
+    CHECK(levelGray(0.9f, 100) == 100 && levelGray(0.9f, 1500) == 220);
+    CHECK(levelGray(0.9f, 1600) == 220 && levelGray(7, -3000) == 40);
+    return true;
+}
+
+// Between two levels, the weights have a sum of 63 parts of 64.
+bool levelMixLosesLight() {
+    const auto mixed = [](int near, int far, int part) {
+        return unsigned(near * (63 - part) + far * part + 32) >> 6;
+    };
+    // The change is one texel and a small part. Thus the bias selects the level.
+    const auto gray = [](int bias) { return levelGray(1.003f, std::int16_t(bias), true); };
+    CHECK(gray(0) == 40 && gray(100) == 100 && gray(300) == 220);
+    CHECK(gray(150) == mixed(100, 160, 32) && gray(125) == mixed(100, 160, 16));
     return true;
 }
 
@@ -312,6 +496,33 @@ bool fogFollowsTheDistance() {
     return true;
 }
 
+// The sides of one quad in the two pictures of a step. The LCD keeps only the last picture, so read
+// the triangles. The first two of each picture clear the screen. The target lies on its side: Y goes
+// to the left of the screen.
+struct Sides {
+    long left, right;
+};
+template <class Scene> std::array<Sides, 2> sidesOfAStep(Scene&& scene) {
+    std::array<Sides, 2> sides{Sides{400, 0}, Sides{400, 0}};
+    unsigned triangles = 0;
+    host::gpu()->onTriangle = [&](const pica::Vertex(&v)[3]) {
+        if (triangles % 4 >= 2 && triangles < 8) {
+            for (const auto& corner : v) {
+                const long x = std::lround(200 - 200 * corner.slot[1] / corner.slot[3]);
+                Sides& s = sides[triangles / 4];
+                s = {std::min(s.left, x), std::max(s.right, x)};
+            }
+        }
+        ++triangles;
+    };
+    host::draw(scene, 2);
+    host::gpu()->onTriangle = nullptr;
+    if (triangles != 8) {
+        return {};
+    }
+    return sides;
+}
+
 bool intermediatePicturesUseTheMiddlePose() {
     // A square with its right edge at x + 10, at distance 100.
     const auto scene = [](float before, float now) {
@@ -337,37 +548,53 @@ bool intermediatePicturesUseTheMiddlePose() {
                   gx::Primitive::Quads, v, 4);
     };
     host::draw([&] { scene(-40, -40); }); // Interpolation needs a camera in the step before.
-    // The LCD keeps only the last picture. Read both edges from the first triangle of each one.
-    // The target lies on its side: Y goes to the left of the screen.
-    std::array<long, 2> edge{};
-    unsigned triangles = 0;
-    host::gpu()->onTriangle = [&](const pica::Vertex(&v)[3]) {
-        if (triangles % 2 == 0 && triangles < 4) {
-            float side = 1;
-            for (const auto& corner : v) {
-                side = std::min(side, corner.slot[1] / corner.slot[3]);
-            }
-            edge[triangles / 2] = std::lround(200 - 200 * side);
-        }
-        ++triangles;
-    };
-    host::draw([&] { scene(-40, 40); }, 2);
-    host::gpu()->onTriangle = nullptr;
+    const auto sides = sidesOfAStep([&] { scene(-40, 40); });
     // The focal length 1.5 gives 1.8 pixels per unit at distance 100.
-    CHECK(triangles == 4 && edge[0] == 200 + 18 && edge[1] == 200 + 72 + 18);
+    CHECK(sides[0].left == 200 - 18 && sides[0].right == 200 + 18);
+    CHECK(sides[1].left == 200 + 72 - 18 && sides[1].right == 200 + 72 + 18);
     return true;
+}
+
+bool intermediateViewsKeepTheirScale() {
+    for (const float scale : {2.f, 1.f, 0.5f}) {
+        const auto scene = [&](float move) {
+            static constexpr float projection[4][4]{
+                {2 / 400.f, 0, 0, -1}, {0, -2 / 240.f, 0, 1}, {0, 0, 0.01f, 0}, {0, 0, 0, 1}};
+            whole();
+            gx::camera(gx::Slot::Scene, {{{scale, 0, 0, move}, {0, scale, 0, 0}, {0, 0, scale, -10}}},
+                       projection);
+            const auto& from = gx::origin();
+            auto* v = gx::quads<gx::PlainVertex>(
+                gx::keepSurface(surface(kFlat, pixels(Opaque, NoDepth))), gx::world());
+            for (unsigned i = 0; v && i < 4; ++i) {
+                v[i] = {(i == 1 || i == 2 ? 140 : 40) - from[0],
+                        (i < 2 ? 30 : 90) - from[1],
+                        -from[2],
+                        {255, 255, 255, 255}};
+            }
+        };
+        host::draw([&] { scene(0); });
+        const auto sides = sidesOfAStep([&] { scene(4); });
+        CHECK(sides[0].left == std::lround(40 * scale) + 2 &&
+              sides[0].right == std::lround(140 * scale) + 2);
+        CHECK(sides[1].left == std::lround(40 * scale) + 4 &&
+              sides[1].right == std::lround(140 * scale) + 4);
+    }
+    return true;
+}
+
+constexpr native::Image copyOf(gx::Copy which) {
+    native::Image t{};
+    t.widthLog2 = 8, t.heightLog2 = 9, t.width = 256, t.height = 512;
+    t.flags = native::ImageFrame, t.picture = std::uint8_t(which);
+    t.data = 128;
+    return t;
 }
 
 bool copiesHoldTheSceneBeforeTheDraw() {
     const gx::Surface solid = surface(kFlat, pixels(Opaque, NoDepth));
     static constexpr auto material = look({{keep(Image0), keep(Image0)}});
-    static constexpr native::Image sharp = [] {
-        native::Image t{};
-        t.widthLog2 = 8, t.heightLog2 = 9, t.width = 256, t.height = 512;
-        t.flags = native::ImageFrame, t.picture = std::uint8_t(gx::Copy::Sharp);
-        t.data = 128;
-        return t;
-    }();
+    static constexpr native::Image sharp = copyOf(gx::Copy::Sharp);
     const auto p = host::draw([&] {
         pixelView();
         rectangle(solid, 0, 0, 200, 240, 0.5f, {200, 40, 40, 255});
@@ -383,21 +610,156 @@ bool copiesHoldTheSceneBeforeTheDraw() {
     return true;
 }
 
+// The bytes of a target as the GPU wrote them. Row 0 is the first row in memory.
+std::uint32_t word(const gx::device::Target& t, unsigned x, unsigned row, bool depth = false) {
+    const unsigned n = (row / 8 * (t.width / 8u) + x / 8) * 64 + pica::mortonIndex(x % 8, row % 8);
+    std::uint32_t v = 0;
+    host::memory()->load(0, (depth ? t.depth : t.color) + n * 4, &v, 4);
+    return v;
+}
+
+bool copiesHoldTheSameBytes() {
+    const auto stripes = [] {
+        pixelView();
+        gx::clearColor(0x204060FF);
+        for (unsigned i = 0; i < 100; ++i) {
+            const gx::Surface s = surface(kFlat, pixels(Opaque, Opaque, DepthWritten));
+            rectangle(s, float(i * 53 % 380), float(i * 31 % 220), 37, 29, 0.1f + 0.008f * float(i),
+                      {std::uint8_t(i * 67), std::uint8_t(i * 29), std::uint8_t(i * 151),
+                       std::uint8_t(i * 97)});
+        }
+        for (const auto which : {gx::Copy::Soft, gx::Copy::Sharp, gx::Copy::Depth}) {
+            gx::copyPicture(which, 0, 0, 400, 240, true);
+        }
+    };
+    CHECK(host::draw(stripes));
+    namespace device = gx::device;
+    const auto &from = device::screen(), &soft = device::copyTarget(0), &sharp = device::copyTarget(1),
+               &depth = device::copyTarget(2);
+    for (unsigned row = 0; row < 400; ++row) {
+        for (unsigned x = 0; x < 240; ++x) {
+            CHECK(word(sharp, x, row) == word(from, x, row));
+            CHECK(word(depth, x, row) == word(from, x, row, true));
+        }
+        // The rim repeats the last column.
+        CHECK(word(sharp, 240, row) == word(from, 239, row) &&
+              word(sharp, 247, row) == word(from, 239, row));
+        CHECK(word(depth, 240, row) == word(from, 239, row, true));
+    }
+    for (unsigned x = 0; x < 240; ++x) { // The rim repeats the last row.
+        CHECK(word(sharp, x, 400) == word(from, x, 399) && word(sharp, x, 407) == word(from, x, 399));
+    }
+    for (unsigned row = 0; row < 200; ++row) {
+        for (unsigned x = 0; x < 120; ++x) {
+            const std::uint32_t c = word(soft, x, row);
+            CHECK((c & 255) == 255);
+            for (unsigned shift : {8u, 16u, 24u}) {
+                unsigned sum = 0;
+                for (unsigned k = 0; k < 4; ++k) {
+                    sum += word(from, 2 * x + (k & 1), 2 * row + (k >> 1)) >> shift & 255;
+                }
+                CHECK(std::abs(int((c >> shift & 255) * 4) - int(sum)) <= 8);
+            }
+        }
+    }
+    return true;
+}
+
+// The next step must not keep a pixel, a depth or a mark, also outside the last scissor.
+bool clearCoversTheWholeTarget() {
+    CHECK(host::draw([] {
+        pixelView();
+        const gx::Surface s =
+            marked(surface(kFlat, pixels(Opaque, Opaque, DepthWritten)), gx::Marks::Number, 5);
+        rectangle(s, 0, 0, 400, 240, 0.7f, {10, 20, 30, 40});
+        gx::scissor(16, 16, 32, 32);
+        rectangle(s, 0, 0, 400, 240, 0.8f, {50, 60, 70, 80});
+    }));
+    CHECK(host::draw([] { gx::clearColor(0x336699CC); }));
+    const auto& t = gx::device::screen();
+    for (unsigned row = 0; row < t.height; ++row) {
+        for (unsigned x = 0; x < t.width; ++x) {
+            CHECK(word(t, x, row) == 0x336699CC && word(t, x, row, true) == 0);
+        }
+    }
+    return true;
+}
+
+bool emptyPictureRemovesDepthAndMarks() {
+    const gx::Surface s = surface(kFlat, pixels(Opaque, DepthWritten));
+    const auto p = host::draw([&] {
+        pixelView();
+        rectangle(marked(s, gx::Marks::Number, 7), 0, 0, 400, 240, 0.9f, {200, 0, 0, 255});
+        gx::scissor(16, 16, 32, 32);
+        gx::emptyPicture({10, 20, 30, 40});
+        pixelView();
+        rectangle(s, 0, 0, 100, 240, 0.1f, {0, 200, 0, 255}); // Behind the first rectangle.
+        rectangle(marked(s, gx::Marks::Where), 100, 0, 100, 240, 0.5f, {0, 0, 200, 255});
+    });
+    CHECK(p && at(p, 50, 200) == (Rgba{0, 200, 0, 255}));
+    CHECK(at(p, 150, 200) == (Rgba{10, 20, 30, 255}) && at(p, 399, 239) == (Rgba{10, 20, 30, 255}));
+    return true;
+}
+
+bool silhouettesKeepTheAlphaOfAnOpaqueDraw() {
+    static constexpr auto shade = look({{keep(Fixed), keep(Image0)}});
+    const gx::Surface solid = surface(kFlat, pixels(Opaque, NoDepth));
+    const auto p = host::draw([&] {
+        gx::silhouette(0);
+        rectangle(solid, -0.5f, -0.5f, 1, 1, -0.5f, {0, 0, 0, 255}); // A cell goes from -1 to 1.
+        gx::picture();
+        pixelView();
+        rectangle(solid, 0, 0, 400, 240, 0.5f, {200, 200, 200, 255});
+        gx::Surface s = surface(shade, pixels(Over, NoDepth));
+        s.image[0] = gx::silhouettes();
+        const auto from = gx::inSilhouette(0, 0, 0), to = gx::inSilhouette(0, 1, 1);
+        rectangle(s, 100, 50, 128, 128, 0.5f, {}, from.s, from.t, to.s, to.t);
+    });
+    CHECK(p && at(p, 164, 114)[0] == 0 && at(p, 110, 60)[0] == 200);
+    return true;
+}
+
+bool newObjectsHaveTheirDefaultValues() {
+    constexpr std::size_t kBytes = 4096;
+    for (unsigned i = 0; i < 3; ++i) { // A new object uses the memory of an older step.
+        host::draw([] {
+            if (void* bytes = gx::keepBytes(kBytes)) {
+                std::memset(bytes, 6, kBytes);
+            }
+        });
+    }
+    bool clean = false;
+    host::draw([&] {
+        const auto* s = gx::keep<gx::Surface>(4);
+        const auto* p = gx::keep<gx::Pose>(4);
+        clean = s && p;
+        for (unsigned i = 0; clean && i < 4; ++i) {
+            clean = !s[i].look && !s[i].image[2] && !s[i].light[1] && s[i].marks == gx::Marks::None &&
+                    !p[i].before && !p[i].count && !p[i].stamp && !p[i].made;
+        }
+    });
+    CHECK(clean);
+    return true;
+}
+
 // ---- Bloom and corner shade ----
 
-constexpr Rgba kWall{120, 120, 120, 0}, kFloor{140, 140, 140, 0};
+constexpr Rgba kWall{120, 120, 120, 0}, kFloor{140, 140, 140, 0}, kSide{160, 160, 160, 0};
 
-// A floor 100 units below the eye and a wall at distance 400.
+// A floor 100 units below the eye, a wall at distance 400 and a wall 100 units to the right.
 void room() {
     eyeView();
     const gx::Surface s = surface(kFlat, pixels(Opaque, DepthWritten));
     face(s, {-900, -100, -400}, {900, -100, -400}, {900, 900, -400}, {-900, 900, -400}, kWall);
     face(s, {-900, -100, -10}, {900, -100, -10}, {900, -100, -400}, {-900, -100, -400}, kFloor);
+    face(s, {100, -100, -400}, {100, -100, -10}, {100, 900, -10}, {100, 900, -400}, kSide);
 }
-constexpr unsigned kEdge = 120 + 45; // The row where the wall meets the floor: 1.5 * 120 * 100 / 400.
+// The planes meet 1.5 * 120 * 100 / 400 pixels below the middle and to the right of it.
+constexpr unsigned kEdge = 120 + 45, kRight = 200 + 45;
 
-bool postNeedsNoTargetsForLight() {
-    CHECK(gx::postReady());
+// main() runs this test after a start without the memory for effects.
+bool lightNeedsNoPostMemory() {
+    CHECK(!gx::postReady());
     const auto scene = [](bool post) {
         pixelView();
         const gx::Surface s = surface(kFlat, pixels(Opaque, Opaque, NoDepth));
@@ -411,6 +773,23 @@ bool postNeedsNoTargetsForLight() {
     CHECK(p && at(p, 100, 100) == (Rgba{200, 120, 40, 255}) &&
           at(p, 300, 100) == (Rgba{100, 60, 20, 255}));
     CHECK(at(screen(), 100, 100)[3] == 0);
+    return true;
+}
+
+bool postKeepsTheWindow() {
+    const auto p = host::draw([] {
+        pixelView();
+        const gx::Surface s = surface(kFlat, pixels(Opaque, NoDepth));
+        rectangle(s, 0, 0, 400, 240, 0.5f, {50, 50, 50, 0});
+        gx::viewport(100, 40, 200, 120);
+        gx::scissor(100, 40, 200, 60);
+        gx::post({.glow = 1, .corners = 1});
+        rectangle(s, 0, 0, 100, 240, 0.5f, {200, 100, 0, 0}); // The left quarter of the viewport.
+    });
+    constexpr Rgba in{200, 100, 0, 255}, out{50, 50, 50, 255};
+    CHECK(p && at(p, 100, 40) == in && at(p, 149, 99) == in);
+    CHECK(at(p, 99, 60) == out && at(p, 150, 60) == out);   // The viewport.
+    CHECK(at(p, 120, 39) == out && at(p, 120, 100) == out); // The scissor.
     return true;
 }
 
@@ -439,6 +818,20 @@ bool bloomSpreadsOnlyBrightPixels() {
     return true;
 }
 
+bool bloomUsesItsTint() {
+    const auto p = host::draw([] {
+        pixelView();
+        const gx::Surface s = surface(kFlat, pixels(Opaque, NoDepth));
+        rectangle(s, 0, 0, 400, 240, 0.5f, {40, 40, 40, 0});
+        rectangle(s, 180, 100, 40, 40, 0.5f, {255, 255, 255, 0});
+        gx::post({.glow = 1, .threshold = 0.6f, .tint = {1, 0.5f, 0}});
+    });
+    const Rgba near = at(p, 230, 120);
+    const int red = near[0] - 40, green = near[1] - 40;
+    CHECK(p && red >= 20 && std::abs(red - 2 * green) <= 3 && near[2] == 40);
+    return true;
+}
+
 bool shadeAppearsOnlyInCorners() {
     const auto plain = host::draw(room);
     const auto shaded = host::draw([] {
@@ -450,11 +843,54 @@ bool shadeAppearsOnlyInCorners() {
     // Both sides of the corner get darker. The flat parts keep their color.
     CHECK(at(shaded, 200, kEdge - 2)[0] < kWall[0] - 6 &&
           at(shaded, 200, kEdge + 2)[0] < kFloor[0] - 6);
+    CHECK(at(plain, kRight - 4, 60)[0] == kWall[0] && at(plain, kRight + 4, 60)[0] == kSide[0]);
+    CHECK(at(shaded, kRight - 2, 60)[0] < kWall[0] - 6 && at(shaded, kRight + 2, 60)[0] < kSide[0] - 6);
     for (unsigned y = 2; y < 238; ++y) {
         if (y + 16 < kEdge || y > kEdge + 16) {
             const int change = int(at(plain, 200, y)[0]) - int(at(shaded, 200, y)[0]);
             CHECK(change >= 0 && change <= 1);
         }
+    }
+    // A smaller strength gives less shade.
+    const auto weak = host::draw([] {
+        room();
+        gx::post({.corners = 0.5f});
+    });
+    const int part = at(weak, 200, kEdge + 2)[0];
+    CHECK(part < kFloor[0] - 5 && part > at(shaded, 200, kEdge + 2)[0] + 5);
+    return true;
+}
+
+bool shadeReadsNoOldMemory() {
+    // The memory of the host starts with noise. It must not reach the pixels at the edges of the screen.
+    const auto p = host::draw([] {
+        eyeView();
+        const gx::Surface s = surface(kFlat, pixels(Opaque, DepthWritten));
+        face(s, {-900, -900, -400}, {900, -900, -400}, {900, 900, -400}, {-900, 900, -400}, kWall);
+        gx::post({.corners = 1});
+    });
+    CHECK(p && kWall[0] - at(p, 200, 120)[0] <= 1);
+    for (unsigned i = 0; i < 400 * 240; ++i) {
+        CHECK(at(p, i % 400, i / 400) == at(p, 200, 120));
+    }
+    return true;
+}
+
+bool shadeLeavesALongFloorClean() {
+    // The eye is only 40 units above the floor, so the depth changes much from row to row.
+    const auto scene = [](bool post) {
+        eyeView();
+        const gx::Surface s = surface(kFlat, pixels(Opaque, DepthWritten));
+        face(s, {-9000, -40, -10}, {9000, -40, -10}, {9000, -40, -4000}, {-9000, -40, -4000}, kFloor);
+        if (post) {
+            gx::post({.corners = 1});
+        }
+    };
+    const auto plain = host::draw([&] { scene(false); });
+    const auto shaded = host::draw([&] { scene(true); });
+    CHECK(plain && shaded && at(plain, 200, 130)[0] == kFloor[0]);
+    for (unsigned y = 130; y < 240; ++y) {
+        CHECK(int(at(plain, 200, y)[0]) - int(at(shaded, 200, y)[0]) <= 1);
     }
     return true;
 }
@@ -479,20 +915,39 @@ bool shadeIgnoresOtherObjects() {
 } // namespace
 
 int main() {
-    if (!gx::start([](const char* line) { std::fputs(line, stderr); }, true)) {
-        std::fputs("The engine did not start.\n", stderr);
-        return 1;
-    }
     unsigned failures = 0;
+    const auto start = [](bool post) {
+        const bool ready = gx::start([](const char* line) { std::fputs(line, stderr); }, post);
+        if (!ready) {
+            std::fputs("The engine did not start.\n", stderr);
+        }
+        return ready;
+    };
 #define RUN(test)                                                                                      \
     do {                                                                                               \
         const bool passed = test();                                                                    \
         std::printf("%s %s\n", passed ? "PASS" : "FAIL", #test);                                       \
         failures += !passed;                                                                           \
     } while (false)
+    if (!start(false)) {
+        return 1;
+    }
+    RUN(lightNeedsNoPostMemory);
+    gx::stop();
+    if (!start(true)) {
+        return 1;
+    }
     RUN(combinerRoundsEachProductToNearest);
     RUN(combinerClampsAfterEachStage);
+    RUN(stagesGiveOtherOperations);
+    RUN(combinerReadsTwoOutsideOperands);
+    RUN(firstStageReadsItsThirdOperand);
     RUN(filterUsesSixBitWeights);
+    RUN(texelCounterStopsAtItsEnd);
+    RUN(cornersLoseTheirFraction);
+    RUN(levelComesFromTheLargestChange);
+    RUN(levelMixLosesLight);
+    RUN(levelBiasHasALimit);
     RUN(everyTextureFormatDecodes);
     RUN(nearSurfacesHideFarSurfaces);
     RUN(blendsReadTheScreen);
@@ -500,13 +955,26 @@ int main() {
     RUN(scissorAndClipKeepTheEdges);
     RUN(fogFollowsTheDistance);
     RUN(intermediatePicturesUseTheMiddlePose);
+    RUN(intermediateViewsKeepTheirScale);
     RUN(copiesHoldTheSceneBeforeTheDraw);
-    RUN(postNeedsNoTargetsForLight);
+    RUN(copiesHoldTheSameBytes);
+    RUN(clearCoversTheWholeTarget);
+    RUN(emptyPictureRemovesDepthAndMarks);
+    RUN(silhouettesKeepTheAlphaOfAnOpaqueDraw);
+    RUN(newObjectsHaveTheirDefaultValues);
+    RUN(postKeepsTheWindow);
     RUN(bloomSpreadsOnlyBrightPixels);
+    RUN(bloomUsesItsTint);
     RUN(shadeAppearsOnlyInCorners);
+    RUN(shadeReadsNoOldMemory);
+    RUN(shadeLeavesALongFloorClean);
     RUN(shadeIgnoresOtherObjects);
     for (const auto& what : host::gpu()->missing()) {
         std::fprintf(stderr, "The software PICA200 has no %s.\n", what.c_str());
+        ++failures;
+    }
+    for (const auto& rule : host::gpu()->broken()) {
+        std::fprintf(stderr, "%s\n", rule.c_str());
         ++failures;
     }
     gx::stop();

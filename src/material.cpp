@@ -203,7 +203,8 @@ void Painter::pixels(const Surface& s) {
     set(reg::FaceCulling, p.cull, cull_);
     set(reg::AlphaTest, p.alphaTest, alphaTest_);
     set(reg::DepthColorMask, p.depth, depth_);
-    set(reg::BlendFunction, p.blend, blend_);
+    // An opaque draw clears the alpha of the screen. In a silhouette, the shadow reads this alpha.
+    set(reg::BlendFunction, cellX_ >= 0 && p.blend == kCover ? kNoBlend : p.blend, blend_);
     set(reg::LogicOperation, p.logic, logic_);
     set(reg::ColorOperation, p.operation, operation_, 7);
 }
@@ -248,7 +249,7 @@ void Painter::image(unsigned unit, const Image& t, bool divided) {
             wrap[t.wrapS & 3] << 12 |
             (levels && t.minFilter >= 4 && (t.flags & ImageBlended || gBlendLevels) ? 1u << 24 : 0u) |
             (divided ? 3u << 28 : 0u),
-        (u32(int(t.levelBias) * 256 / 100) & 0x1FFF) | levels << 16 |
+        (u32(std::clamp(int(t.levelBias) * 256 / 100, -4096, 4095)) & 0x1FFF) | levels << 16 |
             (levels ? u32(t.minLevel / 8) << 24 : 0u),
         video_.image(reinterpret_cast<const u8*>(&t) + t.data, t.dataSize,
                      native::bitsPerPixel(t.format) == 4) >>
@@ -256,6 +257,7 @@ void Painter::image(unsigned unit, const Image& t, bool divided) {
         u32(t.format),
     };
     u32* kept = unit_[unit];
+    newImage_ |= v[4] != kept[4] || v[5] != kept[5];
     unsigned first = 5, last = 0;
     for (unsigned i = 0; i < 5; ++i) {
         if (v[i] != kept[i]) {
@@ -353,6 +355,11 @@ u32 Painter::textures(const Surface& s, const float* step, unsigned& grey) {
         }
         bools |= from * (S_Unit0 << 3 * u);
         uniforms(R_Texture + 3 * u, 2, rows);
+    }
+    // Empty the texture cache. The GPU can show texels that it kept of the image before.
+    if (newImage_) {
+        w_->one(reg::UnitConfig, 1u << 16, 4);
+        newImage_ = false;
     }
     set(reg::UnitConfig, units | 1u << 12, units_, 0xB);
     return bools;
@@ -567,7 +574,7 @@ u32 Painter::shades(const Surface& s, const u8 (&v)[P_Count]) {
     }
 
     // Each raster component goes from low to high with one component of the lit color.
-    // The GPU drops the fraction of a level. Add a quarter: the program can lose less than that.
+    // The GPU cuts the color of a corner to 8 bits. Add a quarter: the program can lose less than that.
     constexpr float kQuarter = 0.25f / 255;
     float pick[4][4]{};
     bool raster = false, mixed = false;
@@ -596,7 +603,7 @@ u32 Painter::shades(const Surface& s, const u8 (&v)[P_Count]) {
         }
         count = R_Ambient - R_Fog;
         if ((s.channel[0] | s.channel[1]) & ChannelLit) {
-            const unsigned last = lights(s, rows + R_Ambient - R_Fog);
+            const unsigned last = lights(s, rows + (R_Ambient - R_Fog));
             bools |= S_Lit | S_Normals | (last ? u32(S_SecondLight) : 0u);
             count = (last ? R_LightPlace1 + 2 : R_LightPlace0 + 2) - R_Fog;
         }

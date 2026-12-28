@@ -94,13 +94,42 @@ Record& record() {
     return gRecords[gStep % kSteps];
 }
 
+// Fill Fixed::targetQuads. The numbers are texels of a 256 x 512 texture.
+void makeTargetQuads(Vertex* corner) {
+    struct Span { // A side of a quad: its place in the target and the texels that it shows.
+        float from, to, first, last;
+    };
+    const auto quad = [&](const Span& across, const Span& up, float depth) {
+        for (unsigned i = 0; i < 4; ++i) {
+            const bool right = i == 1 || i == 2, top = i >= 2;
+            *corner++ = {(right ? across.to : across.from) / 128 - 1,
+                         (top ? up.to : up.from) / 256 - 1,
+                         depth,
+                         (right ? across.last : across.first) / 256,
+                         (top ? up.last : up.first) / 512,
+                         {255, 255, 255, 255}};
+        }
+    };
+    constexpr Span width{0, 256, 0, 256}, height{0, 512, 0, 512};
+    quad(width, height, -0.5f); // kWholeTarget
+    // kScreenCopy. The screen fills 240 columns and the last 400 rows. Repeat its last texels on the
+    // two open sides, so that a filter or an offset at the edge does not read old memory.
+    constexpr Span across[2]{{0, 240, 0, 240}, {240, 248, 239.5f, 239.5f}};
+    constexpr Span up[2]{{112, 512, 112, 512}, {104, 112, 112.5f, 112.5f}};
+    for (const Span& u : up) {
+        for (const Span& a : across) {
+            quad(a, u, -0.5f);
+        }
+    }
+}
+
 // Build the shared images, the quad indices and the vertex programs.
 bool makeFixed() {
     constexpr unsigned kImages = 7 + device::kCopies + device::kGlows;
     constexpr std::size_t kRecords = 512, kRamp = 256 * 8 * 2, kWhite = 8 * 8 * 2,
                           kIndices = kQuads * 6 * 2;
     static_assert(kImages * sizeof(native::Image) <= kRecords);
-    constexpr auto size = kRecords + kRamp + kWhite + kIndices + 4 * sizeof(Vertex);
+    constexpr auto size = kRecords + kRamp + kWhite + kIndices + kTargetQuads * 4 * sizeof(Vertex);
     auto* memory = static_cast<u8*>(gFixedMemory = device::linear(size, 128));
     if (!memory) {
         return false;
@@ -144,17 +173,14 @@ bool makeFixed() {
             quads[6 * q + i] = u16(4 * q + corner[i]);
         }
     }
-    auto* quad = reinterpret_cast<Vertex*>(pixels + kIndices);
-    for (unsigned i = 0; i < 4; ++i) {
-        const float u = i == 1 || i == 2 ? 1.f : 0.f, v = i >= 2 ? 1.f : 0.f;
-        quad[i] = {2 * u - 1, 2 * v - 1, -0.5f, u, v, {255, 255, 255, 255}};
-    }
-    gFixed.screenQuad = quad;
+    auto* corners = reinterpret_cast<Vertex*>(pixels + kIndices);
+    makeTargetQuads(corners);
+    gFixed.targetQuads = corners;
     device::flush(memory + kRecords, size - kRecords);
     gFixed.quads = quads;
 
     gFixed.copies[unsigned(Copy::Soft)] =
-        image(PixelFormat::RGB8, 7, 8, device::copyPlace(unsigned(Copy::Soft)));
+        image(PixelFormat::RGBA8, 7, 8, device::copyPlace(unsigned(Copy::Soft)));
     gFixed.copies[unsigned(Copy::Sharp)] =
         image(PixelFormat::RGBA8, 8, 9, device::copyPlace(unsigned(Copy::Sharp)));
     gFixed.copies[unsigned(Copy::Depth)] =
@@ -184,29 +210,27 @@ void (*gCostLine)(const char*);
 std::atomic<unsigned> gCostPictures{};
 const Entry** gNotes;
 
-void drawSlowly(unsigned picture, const Record& r) {
+void drawSlowly(unsigned picture) {
     auto* cost = static_cast<float*>(std::calloc(Painter::kNotes, sizeof(float)));
     char line[160];
     if (!cost || !gNotes) {
-        device::submit(picture, gVideo->loads(), gVideo->loadCount(), gCount.part, gCount.parts,
-                       r.clear);
+        device::submit(picture, gVideo->loads(), gVideo->loadCount(), gCount.part, gCount.parts);
         gCostLine("No memory for draw timings.\n");
         std::free(cost);
         return;
     }
     if (!device::submitSlowly(picture, gVideo->loads(), gVideo->loadCount(), gCount.part, gCount.parts,
-                              r.clear, cost, Painter::kNotes)) {
+                              cost, Painter::kNotes)) {
         gCostLine("Draw timing failed.\n");
     }
     float all = 0;
     const unsigned draws = std::min(gCount.draws, Painter::kNotes);
-    for (unsigned d = 0; cost && gNotes && d < draws; ++d) {
+    for (unsigned d = 0; d < draws; ++d) {
         const Entry* e = gNotes[d];
         all += cost[d];
         if (!e) {
-            continue;
-        }
-        if (e->kind == Kind::Mesh || e->kind == Kind::Copies) {
+            std::snprintf(line, sizeof line, "cost %u %u %.1f clear\n", picture, d, cost[d]);
+        } else if (e->kind == Kind::Mesh || e->kind == Kind::Copies) {
             const auto& m = *static_cast<const MeshEntry*>(e);
             // The model address and shape identify repeated passes.
             const auto* base = reinterpret_cast<const u8*>(m.model);
@@ -228,7 +252,7 @@ void drawSlowly(unsigned picture, const Record& r) {
         }
         gCostLine(line);
     }
-    std::snprintf(line, sizeof line, "costs of picture %u: %u drawings, %.2f ms\n", picture, draws,
+    std::snprintf(line, sizeof line, "costs of picture %u: %u draws, %.2f ms\n", picture, draws,
                   all / 1000);
     gCostLine(line);
     std::free(cost);
@@ -288,13 +312,13 @@ void work(void*) {
             LightLock_Unlock(&gStatsLock);
             const bool last = part + 1 == r.pictures;
             if (slowly) {
-                drawSlowly(picture, r);
+                drawSlowly(picture);
                 painter.notes = nullptr;
                 std::free(gNotes);
                 gCostPictures = gCostPictures - 1;
             } else {
                 device::submit(picture, gVideo->loads(), gVideo->loadCount(), gCount.part, gCount.parts,
-                               r.clear, r.firstQuestion, last ? r.questions : 0, buildMs, !last);
+                               r.firstQuestion, last ? r.questions : 0, buildMs, !last);
             }
         }
         gBuilt = n + 1;
@@ -312,9 +336,9 @@ void waitBuilt(unsigned steps) {
 bool jumped(const Last& last, const Matrix& view, const float* eye) {
     float turn = 0, way = 0;
     for (int r = 0; r < 3; ++r) {
-        for (int c = 0; c < 3; ++c) {
-            turn += last.view.m[r][c] * view.m[r][c];
-        }
+        const float *a = last.view.m[r], *b = view.m[r];
+        // A view can also scale the world. Compare the directions of the axes only.
+        turn += (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (length(a) * length(b));
         const float d = eye[r] - last.place[r];
         way += d * d;
     }
@@ -352,6 +376,24 @@ static void releaseResources() {
     gStepMemory = gFixedMemory = nullptr;
     gListMemory = nullptr;
     gFixed = {};
+}
+
+// The system saves VRAM and takes the GPU when the player pushes HOME or closes the console. A job
+// that runs at that time never reports its end. Wait until all lists and transfers are complete.
+static void waitForGpu() {
+    // Do not wait for an event or a refresh: the system can stop both. Stop after 250 ms.
+    for (const u64 start = svcGetSystemTick(); svcGetSystemTick() - start < SYSCLOCK_ARM11 / 4;) {
+        if ((int(gBuilt - gStep) >= 0 && device::idle()) || device::stalled()) {
+            return;
+        }
+        svcSleepThread(300'000);
+    }
+}
+static aptHookCookie gHook;
+static void onSystem(APT_HookType event, void*) {
+    if (event == APTHOOK_ONSUSPEND || event == APTHOOK_ONSLEEP) {
+        waitForGpu();
+    }
 }
 
 static u64 gWaitTicks;
@@ -400,8 +442,10 @@ bool start(void (*report)(const char*), bool post) {
     }
     if (!gThread) {
         releaseResources();
+        return false;
     }
-    return gThread != nullptr;
+    aptHook(&gHook, onSystem, nullptr);
+    return true;
 }
 
 bool auditLists() {
@@ -418,6 +462,7 @@ void stop() {
     if (!gThread) {
         return;
     }
+    aptUnhook(&gHook);
     finish();
     gStop = true;
     LightSemaphore_Release(&gHanded, 1);
@@ -1029,12 +1074,8 @@ const Surface* keepSurface(const Surface& surface) {
     if (gKept && !std::memcmp(gKept, &surface, sizeof surface)) {
         return gKept;
     }
-    auto* s = keep<Surface>();
-    if (!s) {
-        return nullptr;
-    }
-    *s = surface;
-    return gKept = s;
+    void* s = keepBytes(sizeof surface);
+    return gKept = s ? new (s) Surface(surface) : nullptr;
 }
 
 void* quads(const Surface* surface, const Pose* pose, std::uint16_t flags, unsigned stride,
@@ -1139,23 +1180,19 @@ void keepPicture(void* pixels) {
 }
 
 constexpr float kUpright[4][4]{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
-void emptyPicture(const std::uint8_t (&rgba)[4]) {
-    static constexpr native::Look look =
-        hand::look({{hand::keep(hand::Raster), hand::keep(hand::Raster)}});
-    static constexpr Surface empty =
-        hand::surface(look, hand::pixels(hand::Opaque, hand::Opaque, {native::Compare::Always, true}));
+static void clearEntry(std::uint32_t rgba) {
+    if (auto* e = record().add<ClearEntry>(Kind::Clear)) {
+        e->rgba = rgba;
+    }
     viewport(0, 0, device::kScreenWidth, device::kScreenHeight);
     scissor(0, 0, device::kScreenWidth, device::kScreenHeight);
     flat(kUpright);
-    auto* v = quads<PlainVertex>(&empty, eye()); // 0: the far plane
-    for (unsigned i = 0; i < 4; ++i) {
-        v[i] = {
-            i == 1 || i == 2 ? 1.f : -1.f, i < 2 ? 1.f : -1.f, 0, {rgba[0], rgba[1], rgba[2], rgba[3]}};
-    }
 }
 void emptyPicture() {
-    const std::uint32_t c = record().clear;
-    emptyPicture({std::uint8_t(c >> 24), std::uint8_t(c >> 16), std::uint8_t(c >> 8), std::uint8_t(c)});
+    clearEntry(record().clear);
+}
+void emptyPicture(const std::uint8_t (&rgba)[4]) {
+    clearEntry(u32(rgba[0]) << 24 | u32(rgba[1]) << 16 | u32(rgba[2]) << 8 | rgba[3]);
 }
 static void silhouetteEntry(unsigned number) {
     ++gEyes;
@@ -1287,7 +1324,7 @@ Numbers numbers(bool startInterval) {
     n.peakBuildMs = t.peakBuild, n.peakGpuMs = t.peakGpu;
     n.buildMs = t.displayed.build;
     n.gpuMs = t.displayed.gpu();
-    n.clearMs = t.displayed.clear, n.transferMs = t.displayed.transfer;
+    n.transferMs = t.displayed.transfer;
     LightLock_Lock(&gStatsLock);
     const auto stats = gStats;
     LightLock_Unlock(&gStatsLock);

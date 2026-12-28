@@ -50,17 +50,21 @@ void* linear(std::size_t size, std::size_t align);
 void releaseLinear(void* p);
 void flush(const void* p, std::size_t size); // Make CPU writes visible to the GPU.
 
-// The device owns the half-size RGB8, full-size RGBA8 and depth copies.
-void* copyPlace(unsigned copy);
-constexpr unsigned kCopies = 3, kRead = 3, kReadDepth = 4, kNoCopy = 5, kKeep = 6;
+// Targets for copyPicture() in RGBA8: 128 x 256 texels for Copy::Soft, 256 x 512 for the others.
+constexpr unsigned kCopies = 3;
+const Target& copyTarget(unsigned n);
+void* copyPlace(unsigned n);
+
+// The job after a list: none, or a copy of a screen buffer to memory of the program.
+enum class After : u8 { Nothing, Read, ReadDepth, Keep };
 
 // Keep each list and its source data valid until the GPU completes the frame's last list.
 struct Part {
     const u32* words;
     std::size_t count;
-    unsigned copy;      // Copy after this list unless set to kNoCopy.
-    void* to;           // Destination for kRead, kReadDepth or kKeep.
-    u16 first, columns; // Select screen columns in multiples of eight for kReadDepth.
+    After after;
+    void* to;           // Destination of the copy.
+    u16 first, columns; // Screen columns in multiples of eight for ReadDepth.
     const u32* audit{}; // Optional reference copy for diagnostics.
 };
 constexpr unsigned kMostParts = 8;
@@ -70,12 +74,12 @@ struct Load {
 }; // Upload to physical VRAM before the first list.
 constexpr unsigned kMostLoads = 12;
 void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part* parts, unsigned count,
-            u32 clear, unsigned firstQuestion = 0, unsigned questions = 0, float buildMs = 0,
+            unsigned firstQuestion = 0, unsigned questions = 0, float buildMs = 0,
             bool intermediate = false);
 
 // Run each draw separately. Subtract the empty list time from each result.
 bool submitSlowly(unsigned picture, const Load* loads, unsigned loadCount, const Part* parts,
-                  unsigned count, u32 clear, float* microseconds, unsigned most);
+                  unsigned count, float* microseconds, unsigned most);
 
 // Read depth after the last list. Keep the last 256 requests.
 unsigned ask(unsigned x, unsigned y);
@@ -84,15 +88,16 @@ unsigned listsDone();                            // Number of frames with comple
 enum class Waiter : u8 { Game, Builder, Count }; // Use one event per waiter.
 void waitList(unsigned picture, Waiter who);     // Return on completion or stall.
 bool stalled();
+bool idle(); // No job waits or runs. The transfer to the LCD buffer is also complete.
 // Send the next frames and any available stalled lists to the diagnostic sink.
 using ListSink = void (*)(unsigned picture, unsigned part, const u32* words, std::size_t count);
 void keepLists(ListSink sink, unsigned pictures);
 
 struct PictureTime {
-    float build{}, clear{}, list{}, copies{}, transfer{};
+    float build{}, list{}, copies{}, transfer{};
     bool intermediate{};
     unsigned serial{};
-    float gpu() const { return clear + list + copies + transfer; }
+    float gpu() const { return list + copies + transfer; }
 };
 struct Times {
     PictureTime displayed{};

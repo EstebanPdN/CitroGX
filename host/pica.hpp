@@ -35,8 +35,15 @@ public:
     unsigned scale() const { return scale_; }
     unsigned planes() const { return scale_ * scale_; }
     bool fine(u32 address) const; // The page holds extra samples.
+    // Keep one sample for each pixel of this range. Use it for small effect targets, so that
+    // their texels stay as large as on the console.
+    void plain(u32 address, u32 size) { plain_.push_back({address, size}); }
+    unsigned scaleAt(u32 address) const;
     void load(unsigned plane, u32 address, void* to, u32 size) const;
     void store(unsigned plane, u32 address, const void* from, u32 size);
+    // Write the same bytes to all planes of one page. A page without extra samples gets none.
+    // Thus the copy of a texture stays a texture, and not a drawn picture with fine texels.
+    void storeSame(u32 address, const void* from, u32 size);
     void dropFine(); // Forget all extra samples.
 
 private:
@@ -47,8 +54,13 @@ private:
     };
     u8* extra(unsigned plane, const u8* at, bool make) const;
 
+    struct Range {
+        u32 address, size;
+    };
+
     unsigned scale_;
     std::vector<Block> blocks_;
+    std::vector<Range> plain_;
     mutable std::unordered_map<std::uintptr_t, std::unique_ptr<u8[]>> pages_;
 };
 
@@ -103,6 +115,9 @@ public:
     const Counters& counters() const { return counters_; }
     // Each unsupported feature adds one line, once.
     const std::vector<std::string>& missing() const { return missing_; }
+    // Each cache rule that a list breaks adds one line, once. The model has no caches, so its picture
+    // stays correct where a console can show old texels.
+    const std::vector<std::string>& broken() const { return broken_; }
 
     // Set these to observe a frame. Return false from onDraw to skip the draw.
     std::function<bool(const Gpu&)> onDraw;
@@ -133,6 +148,12 @@ private:
     void transfer(u32 from, u32 to, u32 size, u32 toSize, u32 flags);
     void copy(u32 from, u32 to, u32 bytes, u32 fromLine, u32 toLine);
     void lacks(const char* what);
+    void breaks(const char* rule);
+    void checkImages();
+    void changed(u32 address, u32 size, bool flushed);
+    void forgetTexels();
+    void flushTargets();
+    unsigned targetScale() const; // Samples of one pixel on each axis of the color buffer.
 
     Memory& memory_;
     std::array<u32, kRegisters> registers_{};
@@ -148,7 +169,17 @@ private:
     unsigned held_{};
     bool odd_{};
     Counters counters_{};
-    std::vector<std::string> missing_;
+    std::vector<std::string> missing_, broken_;
+
+    struct Change { // Memory that the GPU wrote. A cache can still hold a part of it.
+        u32 address, size;
+        bool flushed, forgotten;
+    };
+    std::vector<Change> changes_;
+    struct {
+        u32 address, format;
+    } shown_[3]{};        // The images of the last draw.
+    bool noTexels_{true}; // The texture cache is empty.
 };
 
 // Decode helpers for figures and tests.

@@ -1,0 +1,57 @@
+frame,group,type,draws,written,seen,ms
+Woods,Sky,sky,11,255698,0,3.09
+Woods,Far rocks,world,1,6422,1054,0.18
+Woods,Ground,world,3,92258,63846,1.05
+Woods,Gate,world,2,1886,1616,0.2
+Woods,Cliff,world,3,17393,8311,0.81
+Woods,Plants,world,3,21698,15911,1.35
+Woods,Soft edges,world,3,38449,31560,0.59
+Woods,Grass,world,6,2913,1654,0.66
+Woods,Rusl,people,43,1600,1164,3.75
+Woods,Link,people,110,5047,3222,9.94
+Woods,Shadows,people,156,4041,1882,11.3
+Woods,Actor not in view,people,15,0,0,1.23
+Dusk,Sky,sky,12,339024,278,3.14
+Dusk,Far trunks,world,4,22192,136,1.33
+Dusk,Rock wall,world,1,46435,2513,0.82
+Dusk,Far plants,world,2,24421,12,0.66
+Dusk,Far leaves,world,1,96293,2809,4.88
+Dusk,Near plants,world,5,1871,0,0.68
+Dusk,Near rocks,world,7,47452,34164,1.05
+Dusk,Near trees,world,8,43375,23419,4.18
+Dusk,Rusl,people,52,32228,26443,5.33
+Dusk,Link,people,109,7552,6203,10.4
+Dusk,Shadows,people,162,2647,0,11.86
+Dusk,Copies for water,world,3,262144,0,3.87
+Castle,Sky,sky,8,451982,7393,4.41
+Castle,Walls,world,6,32174,26708,2.16
+Castle,Floor,world,1,56890,52617,0.96
+Castle,Second stones,world,2,46380,43850,0.67
+Castle,Meshes not in view,world,2,0,0,2.3
+Castle,Hills,world,2,4048,669,1.63
+Castle,Castle,world,11,7035,5695,5.8
+Castle,Hearts,people,8,180,175,1.26
+Castle,Midna and wolf,people,76,3615,2682,8.17
+Castle,Shadows,people,75,36326,2080,6.11
+Spring,Sky,sky,7,314902,232,3.96
+Spring,Gate,world,10,1476,524,2.56
+Spring,Rock wall,world,1,14037,12936,1.31
+Spring,Floor,world,1,48241,45973,1.31
+Spring,Grass edges,world,1,2622,805,0.74
+Spring,Trunks,world,13,8730,3828,1.36
+Spring,Far rocks,world,5,10933,3527,3.76
+Spring,Vines,world,2,4763,2208,1.89
+Spring,Near leaves,world,4,29815,10740,6.1
+Spring,Far trees,world,3,15593,12074,8.04
+Spring,Floor edges,world,1,3947,3454,0.7
+Spring,"Link, Ilia, Epona",people,90,4254,2751,11.34
+Spring,Shadows,people,84,36628,592,7.4
+Village,Sky,sky,9,246639,653,4.56
+Village,World,world,46,140534,90816,12.05
+Village,Epona,people,9,4457,3462,1.81
+Village,Link,people,50,1804,513,5.46
+Village,Three villagers,people,47,861,626,5.87
+Village,Four far persons,people,46,131,101,5.78
+Village,Water wheel,world,1,407,296,0.46
+Village,Flowers,world,13,292,237,1.68
+Village,Shadows,people,109,41423,2606,9.6

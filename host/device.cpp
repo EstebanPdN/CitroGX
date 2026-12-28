@@ -19,13 +19,11 @@ namespace {
 // The sizes, the VRAM banks and the job words are those of src/device.cpp.
 constexpr unsigned kLcdBuffers = 3, kRow = 256;
 constexpr u32 kBufferBytes = kRow * kScreenWidth * 4, kLcdBytes = kScreenHeight * kScreenWidth * 3;
-constexpr u32 kCopyBytes[kCopies]{128 * 256 * 3, 256 * 512 * 4, 256 * 512 * 4};
 constexpr u32 kVideoPhysical = 0x18000000, kLinearPhysical = 0x20000000;
 
-constexpr u32 kFillJob = 0x01000102, kTransferJob = 0x01000103, kCopyJob = 0x01000104;
+constexpr u32 kTransferJob = 0x01000103, kCopyJob = 0x01000104;
 constexpr u32 kWhole = kScreenWidth << 16 | kRow, kUsed = kScreenWidth << 16 | kScreenHeight,
-              kToRgb8 = 1u << 12, kToRgb565 = 2u << 12, kTiled = 1u << 5, kHalf = 2u << 24,
-              kNarrower = 1u << 2;
+              kToRgb8 = 1u << 12, kToRgb565 = 2u << 12, kNarrower = 1u << 2;
 
 std::mutex gLock;
 std::condition_variable gChange;
@@ -41,7 +39,7 @@ std::unique_ptr<pica::Memory> gMemory; // Keep both after stop(). The LCD pictur
 std::unique_ptr<pica::Gpu> gGpu;
 
 void *gColor, *gDepth, *gCopy[kCopies], *gOutlines, *gMistPixels, *gGlowPixels[kGlows];
-Target gScreen, gSilhouettes, gMist, gGlows[kGlows];
+Target gScreen, gSilhouettes, gMist, gCopies[kCopies], gGlows[kGlows];
 struct Lcd {
     void* pixels;
     unsigned serial;
@@ -86,6 +84,7 @@ void releaseBuffers() {
     release(gOutlines);
     release(gColor);
     release(gDepth);
+    std::fill(std::begin(gCopies), std::end(gCopies), Target{});
     gScreen = gSilhouettes = gMist = {};
 }
 
@@ -107,10 +106,13 @@ bool allocateBuffers() {
     if (!gColor || !gDepth) {
         return false;
     }
+    gScreen = {physical(gColor), physical(gDepth), kRow, kScreenWidth};
     for (unsigned i = 0; i < kCopies; ++i) {
-        if (!(gCopy[i] = vramAlloc(kCopyBytes[i]))) {
+        const u16 width = i ? 256 : 128, height = i ? 512 : 256;
+        if (!(gCopy[i] = vramMemAlign(width * height * 4, 128))) {
             return false;
         }
+        gCopies[i] = {physical(gCopy[i]), gScreen.depth, width, height};
     }
     if (!(gOutlines = vramAlloc(256 * 512 * 2))) {
         return false;
@@ -120,7 +122,6 @@ bool allocateBuffers() {
             return false;
         }
     }
-    gScreen = {physical(gColor), physical(gDepth), kRow, kScreenWidth};
     gSilhouettes = {physical(gOutlines), physical(gDepth), 256, 512, 0x00040000};
     gMistPixels = vramAlloc(4u << (kMistX + kMistY));
     if (gMistPixels) {
@@ -142,43 +143,22 @@ void stall(const char* why) {
     }
 }
 
-void copyBytes(u32 from, u32 to, u32 bytes, u32 shape = 0) {
-    gGpu->job({kCopyJob, from, to, bytes, shape, shape, 1u << 3, 0});
+void copyBytes(u32 from, u32 to, u32 bytes) {
+    gGpu->job({kCopyJob, from, to, bytes, 0, 0, 1u << 3, 0});
 }
 
 void copyAfter(const Part& p) {
-    const u32 color = gScreen.color, depth = gScreen.depth;
-    if (p.copy >= kCopies) {
-        if (!p.to) {
-            return;
-        }
-        const u32 to = physical(p.to);
-        if (p.copy == kRead) {
-            gGpu->job({kTransferJob, color, to, kWhole, kUsed, kToRgb565 | kNarrower, 0, 0});
-        } else if (p.copy == kReadDepth && p.columns && p.first < kScreenWidth &&
-                   p.columns <= kScreenWidth - p.first) {
-            copyBytes(depth + p.first * kRow * 4, to, p.columns * kRow * 4);
-        } else if (p.copy == kKeep) {
-            copyBytes(color, to, kBufferBytes);
-        }
+    if (p.after == After::Nothing || !p.to) {
         return;
     }
-    const u32 to = physical(gCopy[p.copy]);
-    if (p.copy) {
-        copyBytes(p.copy == 2 ? depth : color, to, kBufferBytes);
-    } else {
-        gGpu->job({kTransferJob, color, to, kWhole, kWhole, kToRgb8 | kTiled | kHalf, 0, 0});
+    const u32 to = physical(p.to);
+    if (p.after == After::Read) {
+        gGpu->job({kTransferJob, gScreen.color, to, kWhole, kUsed, kToRgb565 | kNarrower, 0, 0});
+    } else if (p.after == After::Keep) {
+        copyBytes(gScreen.color, to, kBufferBytes);
+    } else if (p.columns && p.first < kScreenWidth && p.columns <= kScreenWidth - p.first) {
+        copyBytes(gScreen.depth + p.first * kRow * 4, to, p.columns * kRow * 4);
     }
-    if (p.copy == 2) {
-        return;
-    }
-    // Extend the top edge first. The right edge then includes the corner.
-    const u32 tile = p.copy ? 64 * 4 : 64 * 3, row = tile * (p.copy ? kRow : kRow / 2) / 8,
-              lines = p.copy ? kScreenWidth / 8 : kScreenWidth / 16;
-    const u32 above = to + tile * (p.copy ? kScreenHeight / 8 : kScreenHeight / 16),
-              right = to + row * lines;
-    copyBytes(above - tile, above, tile * lines, (row - tile) / 16 << 16 | tile / 16);
-    copyBytes(right - row, right, row);
 }
 
 void answerAll(unsigned first, unsigned count) {
@@ -293,8 +273,11 @@ void* colorPlace() {
 void* depthPlace() {
     return gDepth;
 }
-void* copyPlace(unsigned copy) {
-    return copy < kCopies ? gCopy[copy] : nullptr;
+const Target& copyTarget(unsigned n) {
+    return gCopies[n];
+}
+void* copyPlace(unsigned n) {
+    return n < kCopies ? gCopy[n] : nullptr;
 }
 
 u32 physical(const void* p) {
@@ -316,7 +299,7 @@ void flush(const void*, std::size_t) {
 } // The model reads the memory of the program.
 
 void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part* parts, unsigned count,
-            u32 clear, unsigned firstQuestion, unsigned questions, float, bool intermediate) {
+            unsigned firstQuestion, unsigned questions, float, bool intermediate) {
     if (!gActive || gStalled) {
         return;
     }
@@ -336,9 +319,6 @@ void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part*
         sink(picture, i, parts[i].words, parts[i].count);
     }
 
-    const u32 color = gScreen.color, depth = gScreen.depth;
-    gGpu->job(
-        {kFillJob, color, clear, color + kBufferBytes, depth, 0, depth + kBufferBytes, 0x02010201});
     for (unsigned i = 0; i < loadCount; ++i) {
         copyBytes(physical(loads[i].from), loads[i].to, loads[i].bytes);
     }
@@ -357,8 +337,8 @@ void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part*
 
 // No console time is available. Draw the frame and report the failure.
 bool submitSlowly(unsigned picture, const Load* loads, unsigned loadCount, const Part* parts,
-                  unsigned count, u32 clear, float*, unsigned) {
-    submit(picture, loads, loadCount, parts, count, clear);
+                  unsigned count, float*, unsigned) {
+    submit(picture, loads, loadCount, parts, count);
     return false;
 }
 
@@ -381,6 +361,9 @@ bool answer(unsigned question, u32& depth) {
 
 unsigned listsDone() {
     return gListsDone;
+}
+bool idle() {
+    return true; // submit() draws the list before it returns.
 }
 void waitList(unsigned picture, Waiter) {
     std::unique_lock hold(gLock);

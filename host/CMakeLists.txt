@@ -1,6 +1,7 @@
 # Build the engine for a computer. The software PICA200 takes the place of the console.
 #   cmake -S host -B build/host -G Ninja && cmake --build build/host
 #   build/host/cube 3 cube.png 3
+#   build/host/effects 6 room.png 2 R     Press R in the first step.
 cmake_minimum_required(VERSION 3.21)
 project(CitroGXHost LANGUAGES C CXX)
 
@@ -52,10 +53,16 @@ target_compile_options(citrogx_host PRIVATE -Wall -Wextra
     "$<$<COMPILE_LANGUAGE:CXX>:-fno-strict-aliasing>")
 target_link_libraries(citrogx_host PUBLIC Threads::Threads)
 
+# The larger examples share shapes, textures and scenes.
+file(GLOB scenes CONFIGURE_DEPENDS "${root}/examples/scenes/*.cpp")
+add_library(citrogx_scenes STATIC ${scenes})
+target_link_libraries(citrogx_scenes PUBLIC citrogx_host)
+target_compile_options(citrogx_scenes PRIVATE -Wall -Wextra)
+
 # Each example keeps its own main(). run.cpp calls it and saves the last picture.
-foreach(example IN ITEMS triangle cube)
+foreach(example IN ITEMS triangle cube materials effects)
     set(source "${root}/examples/${example}/main.cpp")
     set_source_files_properties("${source}" PROPERTIES COMPILE_DEFINITIONS main=example)
     add_executable(${example} run.cpp "${source}")
-    target_link_libraries(${example} PRIVATE citrogx_host)
+    target_link_libraries(${example} PRIVATE citrogx_scenes)
 endforeach()

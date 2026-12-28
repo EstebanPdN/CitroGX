@@ -11,7 +11,8 @@ namespace material = gx::hand;
 
 constexpr auto color = material::times(material::Image0, material::Raster);
 constexpr auto look = material::look({{color, material::keep(material::Raster)}});
-constexpr auto pixels = material::pixels(material::Opaque, material::DepthWritten);
+constexpr auto pixels =
+    material::pixels(material::Opaque, material::DepthWritten, gx::native::Cull::Back);
 
 constexpr gx::Matrix view{{{1, 0, 0, 0}, {0, 0.8f, -0.6f, 0}, {0, 0.6f, 0.8f, -5}}};
 constexpr float aspect = 400.0f / 240.0f;
@@ -42,24 +43,25 @@ gx::native::Image* checker() {
     return image;
 }
 
+// Write each face clockwise as seen from outside the cube. The GPU rejects the faces at the back.
 void writeCube(gx::Vertex* v) {
     struct Point {
         float x, y, z;
     };
-    auto face = [&v](Point a, Point b, Point c, Point d, std::uint8_t red, std::uint8_t green,
-                     std::uint8_t blue) {
-        v[0] = {a.x, a.y, a.z, 0, 0, {red, green, blue, 255}};
-        v[1] = {b.x, b.y, b.z, 1, 0, {red, green, blue, 255}};
-        v[2] = {c.x, c.y, c.z, 1, 1, {red, green, blue, 255}};
-        v[3] = {d.x, d.y, d.z, 0, 1, {red, green, blue, 255}};
+    auto face = [&v](Point lowLeft, Point topLeft, Point topRight, Point lowRight, std::uint8_t red,
+                     std::uint8_t green, std::uint8_t blue) {
+        v[0] = {lowLeft.x, lowLeft.y, lowLeft.z, 0, 0, {red, green, blue, 255}};
+        v[1] = {topLeft.x, topLeft.y, topLeft.z, 0, 1, {red, green, blue, 255}};
+        v[2] = {topRight.x, topRight.y, topRight.z, 1, 1, {red, green, blue, 255}};
+        v[3] = {lowRight.x, lowRight.y, lowRight.z, 1, 0, {red, green, blue, 255}};
         v += 4;
     };
-    face({-1, -1, 1}, {1, -1, 1}, {1, 1, 1}, {-1, 1, 1}, 72, 200, 255);
-    face({1, -1, -1}, {-1, -1, -1}, {-1, 1, -1}, {1, 1, -1}, 72, 200, 255);
-    face({1, -1, 1}, {1, -1, -1}, {1, 1, -1}, {1, 1, 1}, 255, 120, 88);
-    face({-1, -1, -1}, {-1, -1, 1}, {-1, 1, 1}, {-1, 1, -1}, 255, 120, 88);
-    face({-1, 1, 1}, {1, 1, 1}, {1, 1, -1}, {-1, 1, -1}, 255, 224, 112);
-    face({-1, -1, -1}, {1, -1, -1}, {1, -1, 1}, {-1, -1, 1}, 255, 224, 112);
+    face({-1, -1, 1}, {-1, 1, 1}, {1, 1, 1}, {1, -1, 1}, 72, 200, 255);
+    face({1, -1, -1}, {1, 1, -1}, {-1, 1, -1}, {-1, -1, -1}, 72, 200, 255);
+    face({1, -1, 1}, {1, 1, 1}, {1, 1, -1}, {1, -1, -1}, 255, 120, 88);
+    face({-1, -1, -1}, {-1, 1, -1}, {-1, 1, 1}, {-1, -1, 1}, 255, 120, 88);
+    face({-1, 1, 1}, {-1, 1, -1}, {1, 1, -1}, {1, 1, 1}, 255, 224, 112);
+    face({-1, -1, -1}, {-1, -1, 1}, {1, -1, 1}, {1, -1, -1}, 255, 224, 112);
 }
 
 bool draw(const gx::Matrix& before, const gx::Matrix& now) {

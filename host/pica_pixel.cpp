@@ -7,8 +7,11 @@ namespace pica {
 
 struct Gpu::Corner {
     float x, y, z, inverse; // Samples, samples, depth before the map, 1 / w
-    float slot[Slots];      // Attributes divided by w
+    float slot[Slots];      // Attributes divided by w. The color goes from 0 to 255.
 };
+
+// More than the noise of a float, less than a step of a color.
+static constexpr float kNoise = 1.f / 512;
 
 void Gpu::triangle(const Vertex& a, const Vertex& b, const Vertex& c) {
     ++counters_.triangles;
@@ -60,7 +63,7 @@ void Gpu::triangle(const Vertex& a, const Vertex& b, const Vertex& c) {
         return;
     }
 
-    const float scale = float(memory_.scale());
+    const float scale = float(targetScale());
     const float halfWidth = float24(registers_[ViewportHalfWidth]),
                 halfHeight = float24(registers_[ViewportHalfHeight]);
     const float left = float(signExtend(registers_[ViewportOrigin] & 1023, 10)),
@@ -75,6 +78,10 @@ void Gpu::triangle(const Vertex& a, const Vertex& b, const Vertex& c) {
         k.z = p[2] * k.inverse;
         for (unsigned s = 0; s < Slots; ++s) {
             k.slot[s] = p[s] * k.inverse;
+        }
+        // The chip cuts the color of a corner to 8 bits before it mixes the corners.
+        for (unsigned s = Primary; s < Primary + 4; ++s) {
+            k.slot[s] = std::floor(p[s] * 255 + kNoise) * k.inverse;
         }
     }
     for (unsigned i = 2; i < count; ++i) {
@@ -125,11 +132,21 @@ void Gpu::raster(const Corner& a, const Corner& b0, const Corner& c0) {
     if (registers_[Block32] & 1) {
         lacks("render targets in 32 x 32 blocks");
     }
-    if ((registers_[CombinerUpdate] & 7) == 7 || registers_[ColorOperation] & 3) {
+    const unsigned fogMode = registers_[CombinerUpdate] & 7, pixels = registers_[PixelMask] >> 8 & 3;
+    if (fogMode == 7 || registers_[ColorOperation] & 3) {
         lacks("gas or shadow output");
     }
+    if (fogMode == 1) {
+        lacks("linear fog");
+    }
+    if (registers_[FlatColor] & 1) {
+        lacks("one color for each triangle");
+    }
+    if (pixels == 1 || pixels == 2) {
+        lacks("a draw on a part of the pixels");
+    }
 
-    const int scale = int(memory_.scale());
+    const int scale = int(targetScale());
     int low[2]{0, 0}, high[2]{int(t.width) * scale - 1, int(t.height) * scale - 1};
     int hole[4]{0, 0, -1, -1};
     const unsigned mode = registers_[ScissorMode] & 3;
@@ -173,7 +190,7 @@ void Gpu::raster(const Corner& a, const Corner& b0, const Corner& c0) {
     const bool plain = registers_[DepthMode] & 1;
     const float z[3]{a.z, b->z, c->z};
 
-    // Weights change linearly over the screen. Use them to find texture derivatives.
+    // Weights change linearly over the screen: the change for one sample in x and in y.
     const double dwx[3]{double(y[1] - y[2]) * 16 * share, double(y[2] - y[0]) * 16 * share,
                         double(y[0] - y[1]) * 16 * share};
     const double dwy[3]{double(x[2] - x[1]) * 16 * share, double(x[0] - x[2]) * 16 * share,
@@ -182,6 +199,28 @@ void Gpu::raster(const Corner& a, const Corner& b0, const Corner& c0) {
         return slots[0][slot] * w[0] + slots[1][slot] * w[1] + slots[2][slot] * w[2];
     };
     static constexpr unsigned kUv[3]{Texture0, Texture1, Texture2};
+
+    // The chip finds one level for a block of 2 x 2 pixels: the largest change of a coordinate, in
+    // texels, from the first pixel to the next pixel in x or y. It does not use the length of the
+    // change. Twelve frames of a console agree with this rule.
+    const auto level = [&](unsigned u, const float (&w)[3], int px, int py) {
+        const auto place = [&](int x, int y) {
+            double s = 0, r = 0, divide = 0;
+            for (unsigned i = 0; i < 3; ++i) {
+                const double part = w[i] + (x - px) * dwx[i] + (y - py) * dwy[i];
+                s += part * slots[i][kUv[u]], r += part * slots[i][kUv[u] + 1];
+                divide += part * (units[u].projected ? slots[i][Texture0W] : inverse[i]);
+            }
+            return std::array{s / divide * units[u].width, r / divide * units[u].height};
+        };
+        const int x = px - px % (2 * scale), y = py - py % (2 * scale);
+        const auto first = place(x, y), nextX = place(x + scale, y), nextY = place(x, y + scale);
+        double most = 0;
+        for (unsigned k = 0; k < 2; ++k) {
+            most = std::max({most, std::abs(nextX[k] - first[k]), std::abs(nextY[k] - first[k])});
+        }
+        return most > 0 ? float(std::log2(most)) : -20.f;
+    };
 
     for (int py = low[1]; py <= high[1]; ++py) {
         for (int px = low[0]; px <= high[0]; ++px) {
@@ -208,7 +247,7 @@ void Gpu::raster(const Corner& a, const Corner& b0, const Corner& c0) {
             f.depth = std::clamp(f.depth, 0.f, 1.f);
             u8* primary = &f.primary.r;
             for (unsigned k = 0; k < 4; ++k) {
-                primary[k] = byte(int(at(Primary + k, w) * back * 255));
+                primary[k] = byte(int(at(Primary + k, w) * back + kNoise));
             }
             float uv[3][2]{}, levels[3]{};
             for (unsigned u = 0; u < 3; ++u) {
@@ -222,18 +261,7 @@ void Gpu::raster(const Corner& a, const Corner& b0, const Corner& c0) {
                 }
                 uv[u][0] = s / divide, uv[u][1] = r / divide;
                 if (units[u].most || units[u].smoothNear != units[u].smoothFar) {
-                    double longest = 0;
-                    for (const auto& d : {dwx, dwy}) {
-                        double ds = 0, dr = 0, dq = 0;
-                        for (unsigned i = 0; i < 3; ++i) {
-                            ds += d[i] * slots[i][kUv[u]], dr += d[i] * slots[i][kUv[u] + 1];
-                            dq += d[i] * (units[u].projected ? slots[i][Texture0W] : inverse[i]);
-                        }
-                        const double du = (ds - uv[u][0] * dq) / divide * units[u].width * scale,
-                                     dv = (dr - uv[u][1] * dq) / divide * units[u].height * scale;
-                        longest = std::max(longest, du * du + dv * dv);
-                    }
-                    levels[u] = longest > 0 ? float(0.5 * std::log2(longest)) : -20.f;
+                    levels[u] = level(u, w, px, py);
                 }
             }
             fragment(t, f, units, uv, levels);
@@ -265,6 +293,48 @@ Gpu::Texture Gpu::texture(unsigned unit) {
     const u32 border = registers_[r];
     t.border = {u8(border), u8(border >> 8), u8(border >> 16), u8(border >> 24)};
     return t;
+}
+
+// Compare the images of this draw with what the caches of a console can hold.
+void Gpu::checkImages() {
+    for (unsigned u = 0; u < 3; ++u) {
+        const Texture t = texture(u);
+        if (!t.on) {
+            continue;
+        }
+        if (t.address % 128) {
+            breaks("The address of a texture is not a multiple of 128.");
+        }
+        if (!noTexels_ && (t.address != shown_[u].address || t.format != shown_[u].format)) {
+            breaks("A unit got a new image, and the texture cache was not empty.");
+        }
+        shown_[u] = {t.address, t.format};
+        const u32 size = t.width * t.height * t.bits / 8;
+        for (const Change& c : changes_) {
+            if (c.address >= t.address + size || t.address >= c.address + c.size) {
+                continue;
+            }
+            if (!c.flushed) {
+                breaks("A draw read a target before the flush of its pixels.");
+            }
+            if (!c.forgotten) {
+                breaks("The memory of an image changed, and the texture cache was not empty.");
+            }
+        }
+    }
+    noTexels_ = false;
+    const auto done = [](const Change& c) { return c.flushed && c.forgotten; };
+    changes_.erase(std::remove_if(changes_.begin(), changes_.end(), done), changes_.end());
+
+    const u32 size = registers_[TargetSize], pixels = (size & 0x7FF) * ((size >> 12 & 0x3FF) + 1),
+              mask = registers_[DepthColorMask];
+    if (mask >> 8 & 15 && registers_[ColorWrite]) {
+        const unsigned format = std::min(registers_[ColorFormat] >> 16 & 7, 4u);
+        changed(registers_[ColorAddress] << 3, pixels * kTargetBytes[format], false);
+    }
+    if ((mask >> 12 & 1 || registers_[StencilTest] & 1) && registers_[DepthWrite]) {
+        changed(registers_[DepthAddress] << 3, pixels * 4, false);
+    }
 }
 
 Color Gpu::texel(const Texture& t, unsigned level, int x, int y, unsigned fine) const {
@@ -337,14 +407,20 @@ Color Gpu::sample(const Texture& t, float u, float v, float level) const {
     const bool shrinks = level > 0;
     level = std::clamp(level, float(t.least), float(t.most));
     const bool smooth = shrinks ? t.smoothFar : t.smoothNear;
+    // The chip counts the texels of a level with 16 bits. An image that repeats after that becomes a streak.
+    const float last = 32768.f * float(fine) - 1;
+    const auto counted = [last](float p) { return std::clamp(p, -last - 1, last); };
     const auto one = [&](unsigned l) -> std::array<int, 4> {
         const float width = float(std::max(1u, t.width >> l) * fine),
                     height = float(std::max(1u, t.height >> l) * fine);
         if (!smooth) {
-            const Color c = texel(t, l, int(std::floor(u * width)), int(std::floor(v * height)), fine);
+            const Color c = texel(t, l, int(std::floor(counted(u * width))),
+                                  int(std::floor(counted(v * height))), fine);
             return {c.r, c.g, c.b, c.a};
         }
-        const float x = u * width - 0.5f, y = v * height - 0.5f;
+        // Take the noise of the coordinates away. On a console, the middle of two texels is exact.
+        const auto place = [&](float p) { return counted(std::floor(p * 1024 + 0.5f) / 1024 - 0.5f); };
+        const float x = place(u * width), y = place(v * height);
         const float fx = std::floor(x), fy = std::floor(y);
         const int ix = int(fx), iy = int(fy), partX = int((x - fx) * 64), partY = int((y - fy) * 64);
         const Color c[4]{texel(t, l, ix, iy, fine), texel(t, l, ix + 1, iy, fine),
@@ -359,12 +435,13 @@ Color Gpu::sample(const Texture& t, float u, float v, float level) const {
     std::array<int, 4> r;
     if (t.smoothLevels && t.most) {
         const unsigned l = unsigned(level);
-        const int part = int((level - float(l)) * 256);
+        // The weights of the two levels are 63 parts of 64: a mix is darker than its levels.
+        const int part = int((level - float(l)) * 64);
         r = one(l);
         if (part) {
             const auto next = one(std::min(l + 1, t.most));
             for (unsigned k = 0; k < 4; ++k) {
-                r[k] = (r[k] * (256 - part) + next[k] * part) >> 8;
+                r[k] = (r[k] * (63 - part) + next[k] * part + 32) >> 6;
             }
         }
     } else {
@@ -405,9 +482,14 @@ void Gpu::combine(Fragment& f) const {
                 return Color{0, 0, 0, 0};
             }
         };
+        // Stage 0 has no stage before it. It reads its third operand in that place.
+        const auto read = [&](unsigned half, unsigned i) {
+            const unsigned n = source >> (half + 4 * i) & 15;
+            return input(s || n != 15 ? n : source >> (half + 8) & 15);
+        };
         int rgb[3][3], alpha[3];
         for (unsigned i = 0; i < 3; ++i) {
-            const Color c = input(source >> 4 * i & 15), d = input(source >> (16 + 4 * i) & 15);
+            const Color c = read(0, i), d = read(16, i);
             const unsigned o = operand >> 4 * i & 15, p = operand >> (12 + 4 * i) & 7;
             const int part[4]{c.a, c.r, c.g, c.b};
             const unsigned one = o >= 12 ? 3 : o >= 8 ? 2 : o >= 4 ? 1 : 0;
@@ -417,6 +499,16 @@ void Gpu::combine(Fragment& f) const {
             }
             const int part2[4]{d.a, d.r, d.g, d.b}, v = part2[p >> 1];
             alpha[i] = p & 1 ? 255 - v : v;
+        }
+        // After stage 0, a color sum of three operands can read two of them from outside the combiners.
+        // With three, the GPU reads the previous stage in the place of the last one.
+        const unsigned op = function & 15, alphaOp = function >> 16 & 15;
+        const auto outside = [&](unsigned i) { return (source >> 4 * i & 15) < 7; };
+        if (s && (op == 4 || op == 8 || op == 9) && outside(0) && outside(1) && outside(2)) {
+            for (unsigned k = 0; k < 3; ++k) {
+                const int v = (&previous.r)[k];
+                rgb[2][k] = operand >> 8 & 1 ? 255 - v : v;
+            }
         }
         const auto work = [&](unsigned op, int a, int b, int c) {
             switch (op) {
@@ -441,7 +533,6 @@ void Gpu::combine(Fragment& f) const {
             }
         };
         Color out;
-        const unsigned op = function & 15, alphaOp = function >> 16 & 15;
         int dot = 0;
         if (op == 6 || op == 7) {
             for (unsigned k = 0; k < 3; ++k) {
@@ -563,6 +654,10 @@ Color Gpu::blend(Color source, Color old) const {
     return out;
 }
 
+unsigned Gpu::targetScale() const {
+    return memory_.scaleAt(registers_[ColorAddress] << 3);
+}
+
 // Texture, combine, test and write one fragment.
 void Gpu::fragment(const Target& t, Fragment& f, const Texture (&units)[3], const float (&uv)[3][2],
                    const float (&levels)[3]) {
@@ -587,7 +682,7 @@ void Gpu::fragment(const Target& t, Fragment& f, const Texture (&units)[3], cons
         return finish(Fate::Alpha);
     }
 
-    const unsigned scale = memory_.scale();
+    const unsigned scale = targetScale();
     const u32 x = u32(f.x) / scale, row = t.height - 1 - u32(f.y) / scale;
     // Rows go down in memory. Count the samples of a pixel in the same direction.
     const unsigned plane = (scale - 1 - u32(f.y) % scale) * scale + u32(f.x) % scale;

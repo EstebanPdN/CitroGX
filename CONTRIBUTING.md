@@ -2,48 +2,69 @@
 
 ## Bring a change from a port
 
-1. Reproduce the issue with generated data.
+1. Reproduce the fault with generated data.
 2. Add a test that fails on the current version.
-3. Move the shared fix into CitroGX. Keep game formats, paths and workarounds in the port.
-4. Run the host tests. Build both 3DS examples.
-5. Check the affected draw in the example and the source port.
-6. Update the public header, the manual and the changelog.
+3. Move the common part of the correction into CitroGX. Keep game formats, paths and special cases in the port.
+4. Run the tests on a computer. Build the four examples for the 3DS.
+5. Examine the draw in the example and in the port.
+6. Update the comment in the public header, the book and the changelog.
 
-Name the port revision in the pull request. Describe the input, the expected result and the result before the fix. Exclude game data, proprietary SDK files, saves and memory dumps.
+In the pull request, name the revision of the port. Give the input, the correct result and the result before the change. Do not include game data, files of an SDK, saves or memory dumps.
 
-## Run the host tests
+## Run the tests
 
-Use a C++20 host compiler and Python 3.9 or later. The tests use generated inputs.
-
-```sh
-cmake -S . -B build-host -G Ninja -DCITROGX_HOST_TESTS=ON
-cmake --build build-host
-ctest --test-dir build-host --output-on-failure
-```
-
-The C++ tests check memory, geometry, materials, textures and command words. The Python tests check shader paths and rejection cases. The [3DS build](README.md#build-from-source) checks the assembled shaders.
-
-## Review a graphics change
-
-Use one camera, pose and input sequence for both builds. Check edges, depth, alpha and motion. Pause and resume. Check exit with pending work. Record the device or emulator version. Report any missing test.
-
-For timing comparisons, keep the same console model, scene, rate and sample duration. Record build time, GPU time, repeated refreshes and peak values. Separate emulator results from hardware results.
-
-## Edit the manual
-
-Use short English sentences. Use one term for each concept. Give one action per step. Describe the input, ownership, limits and result of each interface.
-
-Edit [manual.md](docs/manual.md). Build the PDF from the repository root in a Python environment with ReportLab 4 and svglib.
+The tests use a C++20 compiler, CMake, Ninja, Python 3.9 or later, and picasso from [devkitPro](https://devkitpro.org/wiki/Getting_Started). Without picasso, the build has no picture tests.
 
 ```sh
-python3 -m pip install 'reportlab>=4,<5' svglib
-python3 docs/build_manual.py
+cmake -S . -B build/tests -G Ninja -DCITROGX_HOST_TESTS=ON
+cmake --build build/tests
+ctest --test-dir build/tests --output-on-failure
+# With picasso, also check the four examples and invalid inputs.
+python3 -IB tests/examples.py build/tests/host
 ```
 
-Check the contents, bookmarks, source links, code blocks and page bounds. Keep the original SVG in [docs/brand](docs/brand).
+| Test | What it checks |
+| --- | --- |
+| `contracts` | Memory of a step, matrices, texture formats and register words |
+| `shaders` | The paths through the vertex programs, and programs with a fault |
+| `pictures` | Pixels of pictures from the software PICA200 |
+
+GitHub runs all three test groups, the four host examples and the 3DS build on each push and pull request.
+
+Write a picture test for each fault that a player can see. Remove the correction and check that the test fails. Restore the correction and check that the test passes.
+
+## Examine a change of the pictures
+
+1. Use the same camera, pose and input for the two versions.
+2. Compare edges, depth, alpha and movement.
+3. Push HOME, go back and close the program while the GPU works.
+4. Write down the model of the console or the version of the emulator.
+5. Name each test that you did not do.
+
+To compare times, use the same console, scene and duration. Write down the build time, the GPU time, the late refreshes and the peaks. Do not mix the times of an emulator and of a console.
+
+## Edit the book
+
+The [book](docs/book/README.md) is a folder of Markdown files. GitHub shows them, and a script prints them as one PDF with Chrome or Chromium.
+
+```sh
+python3 -m venv build/venv
+build/venv/bin/pip install -r docs/book/requirements.txt
+build/venv/bin/python docs/book/build.py
+```
+
+- The script writes `build/CitroGX-Engine-1.0.pdf` and numbers the figures and the tables. It also writes the contents and the links between the chapters.
+- A code listing that names a file must match the lines in that file. If it is not, the script stops.
+- `docs/book/draw.py` draws the diagrams, and `docs/book/art.py` draws the cover and the first page of each chapter.
+- Use ASD-STE100 Issue 9 as a guide. Use one word for one meaning, and short sentences in the active voice.
+- Give the source of each number. Appendix F names the five types.
+- The tools that made the pictures of the two games read game data. Thus they are not in the repository.
 
 ## Make a release
 
-Use a tag of the form `vMAJOR.MINOR`. Use a patch suffix for fixes. Document changes to the API and the data format separately. Increase the data version for incompatible record changes. Give the conversion steps.
-
-Update the version and tagged links. Build from a clean checkout. Run the host tests. Verify each example. Attach the PDF, both 3DSX files and their SHA-256 checksums. Download the files and verify the checksums before you announce the release.
+1. Set the version and the date in `CMakeLists.txt`, `CHANGELOG.md` and the links. A change of the API and a change of the data format have separate entries.
+2. Increase `native::kVersion` if an old file cannot load. Give the steps to convert it.
+3. Build from a clean copy. Run the tests, and open each example.
+4. Make a tag of the form `v1.0`. Use a third number for corrections.
+5. Attach the book, the four `.3dsx` files and `SHA256SUMS`.
+6. Download the files and compare their checksums before you announce the release.

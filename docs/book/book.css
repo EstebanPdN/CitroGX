@@ -1,0 +1,650 @@
+/* Page: 210 x 280 mm. Text column: 118 mm. Side column: 46 mm. */
+
+:root {
+  --ink: #272449;
+  --body: #322f48;
+  --gray: #6b6690;
+  --purple: #5442b9;
+  --dark: #362483;
+  --light: #988bff;
+  --red: #eb2847;
+  --line: #d9d3f2;
+  --pale: #f6f3ff;
+  --side: 54mm;
+  --mono: "JetBrains Mono", monospace;
+}
+
+@page {
+  size: 210mm 280mm;
+  margin: 21mm 19mm 20mm;
+  @bottom-right {
+    content: counter(page);
+    font: 700 8pt "JetBrains Mono";
+    color: #5442b9;
+    padding-bottom: 4mm;
+  }
+}
+@page bare {
+  margin: 0;
+  @bottom-right {
+    content: none;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+html {
+  font: 400 9.4pt/14.4pt Inter, sans-serif;
+  /* Keep the original punctuation when readers copy a line. */
+  font-feature-settings: "calt" 0, "case" 0;
+  color: var(--body);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+body {
+  margin: 0;
+}
+p {
+  margin: 0 0 6.2pt;
+  text-wrap: pretty;
+  orphans: 2;
+  widows: 2;
+}
+/* Chrome leaves the third line of a short paragraph alone on the next page. */
+p.short {
+  break-inside: avoid;
+}
+/* The words before a colon stay with the list, the listing or the equation after it. */
+p.intro,
+li:first-child {
+  break-after: avoid;
+}
+li:last-child {
+  break-before: avoid;
+}
+a {
+  color: var(--purple);
+  text-decoration: none;
+}
+b,
+strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+svg,
+img {
+  display: block;
+  max-width: 100%;
+}
+
+/* Full pages */
+
+.bare {
+  page: bare;
+  position: relative;
+  width: 210mm;
+  height: 280mm;
+  overflow: hidden;
+  break-after: page;
+}
+.bare > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.bare > svg.edge {
+  inset: auto 0 auto auto;
+  top: 86.5mm;
+  width: auto;
+  height: auto;
+}
+
+.opener > :not(svg),
+.part > :not(svg) {
+  position: absolute;
+  left: 19mm;
+}
+.opener p,
+.part p {
+  top: 19mm;
+  font: 700 8pt var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--purple);
+}
+.opener i {
+  top: 25mm;
+  font: 700 76pt/76pt var(--mono);
+  letter-spacing: -0.06em;
+  color: var(--purple);
+}
+.opener h2 {
+  top: 53mm;
+  width: 170mm;
+  margin: 0;
+  font: 700 33pt/37pt "Inter Display", Inter;
+  letter-spacing: -0.018em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+.opener span {
+  top: 69mm;
+  width: 118mm;
+  font-size: 12.4pt;
+  line-height: 18pt;
+  color: var(--body);
+}
+/* A last line of one word looks like an error. */
+.opener span,
+.part span,
+.card span {
+  text-wrap: balance;
+}
+.opener span strong {
+  font-weight: 400;
+  color: inherit;
+}
+.part p {
+  color: var(--light);
+}
+.part h1 {
+  top: 27mm;
+  margin: 0;
+  font: 700 52pt/56pt "Inter Display", Inter;
+  letter-spacing: -0.02em;
+  color: #fff;
+}
+.part span {
+  top: 51mm;
+  width: 100mm;
+  font-size: 13pt;
+  line-height: 19pt;
+  color: #cfc7f7;
+}
+
+/* The last page */
+
+.credits h1 {
+  top: 19mm;
+}
+.credits span {
+  top: 43mm;
+  width: 172mm;
+}
+.credits > div {
+  top: 68mm;
+  width: 172mm;
+  columns: 2;
+  column-gap: 12mm;
+}
+.credits span * {
+  font-weight: 400;
+  color: inherit;
+}
+.credits h3 {
+  margin: 0 0 3pt;
+  font-size: 11.5pt;
+  color: #fff;
+}
+.credits div p {
+  position: static;
+  break-inside: avoid;
+  margin: 0 0 14pt;
+  font: 400 9pt/13.6pt Inter;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #cfc7f7;
+  break-before: avoid;
+}
+
+/* The first lines of an appendix. The drawing is 172 x 60 mm. */
+
+.card {
+  position: relative;
+  height: 60mm;
+  margin-bottom: 7mm;
+}
+.card > svg {
+  position: absolute;
+  inset: 0;
+}
+.card > :not(svg) {
+  position: absolute;
+  left: 8mm;
+  margin: 0;
+}
+.card p {
+  top: 6.5mm;
+  font: 700 7pt/8pt var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--purple);
+}
+.card i {
+  top: 9.5mm;
+  font: 700 40pt/44pt var(--mono);
+  letter-spacing: -0.06em;
+  color: var(--purple);
+}
+.card h2 {
+  top: 26mm;
+  font: 700 21pt/24pt "Inter Display", Inter;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+.card span {
+  top: 37mm;
+  width: 74mm;
+  font-size: 8.8pt;
+  line-height: 12.6pt;
+}
+.card span * {
+  font-weight: 400;
+  color: inherit;
+}
+
+.front h1 {
+  margin: 4mm 0 8mm;
+  font: 700 30pt/34pt "Inter Display", Inter;
+  letter-spacing: -0.018em;
+  color: var(--ink);
+}
+
+/* Text column */
+
+.flow > * {
+  margin-right: var(--side);
+}
+.flow > .wide {
+  margin-right: 0;
+  clear: right;
+}
+h3 {
+  font: 700 15pt/18pt "Inter Display", Inter;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  margin: 17pt 0 6pt;
+  break-after: avoid;
+  text-wrap: balance;
+}
+h3 .n {
+  font: 700 9pt var(--mono);
+  color: var(--purple);
+  letter-spacing: 0;
+  margin-right: 7pt;
+  vertical-align: 1.2pt;
+}
+h4 {
+  font: 600 10.2pt/14.4pt Inter;
+  color: var(--ink);
+  margin: 11pt 0 3pt;
+  break-after: avoid;
+}
+ul,
+ol {
+  margin-top: 0;
+  margin-bottom: 7pt;
+  padding-left: 13pt;
+}
+li {
+  margin-bottom: 2.6pt;
+}
+li::marker {
+  color: var(--purple);
+}
+ol > li::marker {
+  font: 700 7.6pt var(--mono);
+}
+
+/* Keep short closing sections together and balance the last two pages. */
+#c1-the-three-limits,
+#c3-the-end-of-a-list,
+#c4-a-float-with-24-bits ~ p.intro,
+#c23-the-other-method-light-in-each-pixel,
+#c24-names-for-pixels,
+.c28 p:has(a[href="#imgcg-focus-withjpg"]),
+#c30-one-offset-for-a-shine,
+.c31 p:has(a[href="#imgtp-discs-afterjpg"]),
+#c32-use-the-same-words-again,
+#cc-vertices {
+  break-before: page;
+}
+
+/* Side column */
+
+aside {
+  float: right;
+  clear: right;
+  width: 46mm;
+  margin: 1pt 0 10pt !important;
+  padding-top: 4pt;
+  border-top: 1.4pt solid var(--light);
+  break-inside: avoid;
+  overflow-wrap: anywhere;
+  font-size: 7.7pt;
+  line-height: 11.4pt;
+  color: var(--gray);
+}
+aside p {
+  margin-bottom: 3pt;
+}
+aside b.kind {
+  display: block;
+  font: 700 6.6pt/10pt var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--purple);
+}
+aside.caution {
+  border-color: var(--red);
+}
+aside.caution b.kind {
+  color: #a81733;
+}
+
+/* Figures and tables */
+
+figure {
+  margin: 9pt 0 11pt;
+  break-inside: avoid;
+}
+.flow > figure:not(.wide) {
+  display: grid;
+  grid-template-columns: 118mm 46mm;
+  column-gap: 8mm;
+  margin-right: 0;
+  clear: right;
+}
+figcaption {
+  font-size: 7.7pt;
+  line-height: 11.2pt;
+  color: var(--gray);
+}
+figure.wide figcaption {
+  margin: 5pt var(--side) 0 0;
+}
+figcaption b.kind {
+  font: 700 6.6pt var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--purple);
+  margin-right: 5pt;
+}
+.flow > figure:not(.wide) figcaption {
+  padding-top: 4pt;
+  border-top: 1.4pt solid var(--light);
+  align-self: end;
+}
+.flow > figure:not(.wide) figcaption b.kind {
+  display: block;
+  line-height: 10pt;
+}
+figure img,
+figure svg {
+  width: 100%;
+  height: auto;
+}
+figure img {
+  border-radius: 1.6mm;
+  outline: 0.2mm solid rgb(52 36 127 / 0.16); /* The edge of a white picture. */
+  outline-offset: -0.2mm;
+}
+.panes {
+  display: grid;
+  gap: 2.4mm;
+}
+.panes .label {
+  font: 700 6.4pt/10pt var(--mono);
+  color: var(--purple);
+  margin-top: 2.5pt;
+}
+/* The book has no bold italic of this font, and a false one makes a font that readers cannot search. */
+.panes .label em,
+th em {
+  font-weight: 400;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 7.9pt;
+  line-height: 11.2pt;
+}
+th {
+  font: 700 6.5pt/10pt var(--mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--purple);
+  text-align: left;
+  vertical-align: bottom;
+  padding: 0 6pt 3pt 0;
+  border-bottom: 1.2pt solid var(--purple);
+}
+td {
+  vertical-align: top;
+  padding: 3.1pt 6pt 3.1pt 0;
+  border-bottom: 0.5pt solid var(--line);
+}
+tr {
+  break-inside: avoid;
+}
+thead {
+  display: table-header-group;
+}
+td.r,
+th.r {
+  padding-right: 14pt;
+  text-align: right;
+  /* Inter's tabular digits copy as private Unicode characters in a PDF. */
+  font-family: var(--mono);
+}
+p:has(+ figure.table) {
+  break-after: avoid;
+  break-inside: avoid;
+}
+figure.table.long {
+  break-inside: auto;
+}
+/* A page break leaves three rows or more on each side. */
+tbody tr:nth-child(-n + 2) {
+  break-after: avoid;
+}
+tbody tr:nth-last-child(-n + 2) {
+  break-before: avoid;
+}
+
+/* A line that is wider than the page makes Chrome print the full book smaller. */
+.appendix td:first-child {
+  white-space: nowrap;
+}
+
+/* Code */
+
+/* A ligature changes the code that a reader copies. The font shorthand puts them back. */
+code,
+pre,
+svg text {
+  font-variant-ligatures: none !important;
+}
+code {
+  font: 400 0.88em var(--mono);
+  color: var(--dark);
+}
+a code {
+  color: var(--purple);
+}
+.code {
+  margin-block: 7pt 10pt;
+  background: var(--pale);
+  border-radius: 1.8mm;
+  overflow: hidden;
+  break-inside: avoid;
+}
+.code .file {
+  font: 700 6.6pt/10pt var(--mono);
+  color: var(--purple);
+  padding: 5pt 9pt 0;
+}
+.code pre {
+  margin: 0;
+  padding: 6pt 9pt 7pt;
+  font: 400 7.2pt/11pt var(--mono);
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+pre .k { color: var(--purple); font-weight: 700; }
+pre .t { color: #7a3fb8; }
+pre .s { color: #a81733; }
+pre .m { color: #b3142f; }
+pre .c { color: #706a9d; font-style: italic; }
+
+/* Equations */
+
+.math {
+  margin-block: 8pt 10pt;
+  padding: 7pt 0;
+  text-align: center;
+  font-size: 11pt;
+  border-block: 0.5pt solid var(--line);
+  break-inside: avoid;
+}
+math {
+  font-family: "STIX Two Math", math;
+}
+
+/* Contents and index */
+
+.contents {
+  columns: 2;
+  column-gap: 11mm;
+}
+.contents b {
+  display: block;
+  font: 700 7pt/10pt var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--purple);
+  margin: 0 0 5pt;
+  padding-top: 5pt;
+  border-top: 1.4pt solid var(--purple);
+  break-after: avoid;
+}
+.contents .chapter {
+  break-inside: avoid;
+  margin-bottom: 8pt;
+}
+.contents a {
+  display: flex;
+  gap: 6pt;
+  color: var(--gray);
+  font-size: 8pt;
+  line-height: 11.6pt;
+}
+.contents a.top {
+  font-weight: 600;
+  font-size: 9.2pt;
+  line-height: 13.4pt;
+  color: var(--ink);
+}
+.contents a .n {
+  font: 700 7pt/13.4pt var(--mono);
+  color: var(--purple);
+  width: 14pt;
+  flex: none;
+}
+.contents a:not(.top) {
+  padding-left: 20pt;
+}
+.contents a .p {
+  margin-left: auto;
+  font: 400 7pt/11.6pt var(--mono);
+}
+.contents a.top .p {
+  font: 700 7pt/13.4pt var(--mono);
+  color: var(--purple);
+}
+.index {
+  columns: 3;
+  column-gap: 8mm;
+  font-size: 7.8pt;
+  line-height: 11.4pt;
+}
+.index b {
+  display: block;
+  break-after: avoid;
+  font: 700 8pt var(--mono);
+  color: var(--purple);
+  margin: 6pt 0 2pt;
+}
+.index p {
+  margin: 0;
+  break-inside: avoid;
+  padding-left: 9pt;
+  text-indent: -9pt;
+}
+
+/* Combiner stages */
+
+.stages {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 2mm;
+}
+.stage {
+  position: relative;
+  min-height: 24mm;
+  padding: 7.4mm 2mm 2mm;
+  background: var(--pale);
+  border-top: 1.6pt solid var(--purple);
+}
+.stage i {
+  position: absolute;
+  top: 1.8mm;
+  left: 2mm;
+  width: 7mm;
+  height: 4mm;
+  background: var(--purple);
+  clip-path: polygon(0 50%, 50% 0, 100% 50%, 50% 100%);
+  color: #fff;
+  font: 700 6pt/4mm var(--mono);
+  text-align: center;
+}
+.stage code {
+  display: block;
+  font: 700 6.5pt/9.4pt var(--mono);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.stage span {
+  display: block;
+  margin-top: 2pt;
+  font-size: 7pt;
+  line-height: 9.8pt;
+  color: var(--gray);
+}
+.stage.empty {
+  background: none;
+  border-top: 1.6pt solid var(--line);
+}
+.stage.empty i {
+  background: var(--line);
+}
+
+/* Words and sources */
+
+.cg td:first-child {
+  width: 34mm;
+}
+
+.ch ul {
+  margin-right: 0;
+  columns: 2;
+  column-gap: 8mm;
+}
+.ch li {
+  break-inside: avoid;
+  margin-bottom: 3pt;
+  font-size: 8pt;
+  line-height: 11.4pt;
+}

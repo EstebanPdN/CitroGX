@@ -51,8 +51,16 @@ u8* Memory::extra(unsigned plane, const u8* at, bool make) const {
     }
     return found->second.get() + std::size_t(plane - 1) * kPage + offset;
 }
+unsigned Memory::scaleAt(u32 address) const {
+    for (const Range& r : plain_) {
+        if (address - r.address < r.size) {
+            return 1;
+        }
+    }
+    return scale_;
+}
 bool Memory::fine(u32 address) const {
-    const u8* at = scale_ > 1 ? find(address, 1) : nullptr;
+    const u8* at = scaleAt(address) > 1 ? find(address, 1) : nullptr;
     return at && pages_.count(reinterpret_cast<std::uintptr_t>(at) / kPage);
 }
 void Memory::load(unsigned plane, u32 address, void* to, u32 size) const {
@@ -61,7 +69,7 @@ void Memory::load(unsigned plane, u32 address, void* to, u32 size) const {
         std::memset(to, 0, size);
         return;
     }
-    if (!plane) {
+    if (!plane || scaleAt(address) == 1) {
         std::memcpy(to, at, size);
         return;
     }
@@ -78,8 +86,10 @@ void Memory::store(unsigned plane, u32 address, const void* from, u32 size) {
     if (!at) {
         return;
     }
-    if (scale_ == 1) {
-        std::memcpy(at, from, size);
+    if (scaleAt(address) == 1) {
+        if (!plane) { // The other planes have no place here.
+            std::memcpy(at, from, size);
+        }
         return;
     }
     const auto* in = static_cast<const u8*>(from);
@@ -90,17 +100,55 @@ void Memory::store(unsigned plane, u32 address, const void* from, u32 size) {
         in += part, at += part, size -= part;
     }
 }
+void Memory::storeSame(u32 address, const void* from, u32 size) {
+    if (u8* at = find(address, size); at && !fine(address)) {
+        std::memcpy(at, from, size);
+        return;
+    }
+    for (unsigned plane = 0; plane < planes(); ++plane) {
+        store(plane, address, from, size);
+    }
+}
 void Memory::dropFine() {
     pages_.clear();
 }
 
-// ---- Command lists ----
+// ---- Reports ----
 
-void Gpu::lacks(const char* what) {
-    if (std::find(missing_.begin(), missing_.end(), what) == missing_.end()) {
-        missing_.emplace_back(what);
+namespace {
+void note(std::vector<std::string>& list, const char* line) {
+    if (std::find(list.begin(), list.end(), line) == list.end()) {
+        list.emplace_back(line);
     }
 }
+} // namespace
+
+void Gpu::lacks(const char* what) {
+    note(missing_, what);
+}
+void Gpu::breaks(const char* rule) {
+    note(broken_, rule);
+}
+
+// A change stays in the list until the pixel cache is in memory and the texture cache is empty.
+void Gpu::changed(u32 address, u32 size, bool flushed) {
+    const auto same = [&](const Change& c) { return c.address == address; };
+    changes_.erase(std::remove_if(changes_.begin(), changes_.end(), same), changes_.end());
+    changes_.push_back({address, size, flushed, false});
+}
+void Gpu::flushTargets() {
+    for (Change& c : changes_) {
+        c.flushed = true;
+    }
+}
+void Gpu::forgetTexels() {
+    noTexels_ = true;
+    for (Change& c : changes_) {
+        c.forgotten = true;
+    }
+}
+
+// ---- Command lists ----
 
 bool Gpu::list(u32 address, u32 bytes) {
     const u8* at = memory_.find(address, bytes);
@@ -201,6 +249,17 @@ void Gpu::write(unsigned number, u32 value, unsigned mask) {
     case PrimitiveRestart:
         held_ = 0, odd_ = false;
         break;
+    case FlushPixels:
+        if (value & 1) {
+            flushTargets();
+        }
+        break;
+    case TextureUnits:
+        if (mask & 4 && value >> 16 & 1) {
+            forgetTexels();
+        }
+        registers_[TextureUnits] &= ~(1u << 16); // A command, not a state.
+        break;
     case DrawArrays:
     case DrawElements:
         if (value & 1) {
@@ -248,6 +307,7 @@ bool Gpu::job(const u32 (&words)[8]) {
 }
 
 void Gpu::fill(u32 start, u32 end, u32 value, u32 control) {
+    changed(start, end - start, true);
     const unsigned bytes = (control >> 8 & 3) + 2;
     for (unsigned plane = 0; plane < memory_.planes(); ++plane) {
         for (u32 at = start; at + bytes <= end; at += bytes) {
@@ -259,20 +319,25 @@ void Gpu::fill(u32 start, u32 end, u32 value, u32 control) {
 void Gpu::copy(u32 from, u32 to, u32 bytes, u32 fromLine, u32 toLine) {
     const u32 fromWidth = (fromLine & 0xFFFF) * 16, fromGap = (fromLine >> 16) * 16,
               toWidth = (toLine & 0xFFFF) * 16, toGap = (toLine >> 16) * 16;
-    // A source without extra samples gives the same bytes to each plane.
-    for (unsigned plane = 0; plane < memory_.planes(); ++plane) {
-        u32 a = from, b = to, inA = 0, inB = 0;
-        for (u32 done = 0; done < bytes; done += 16) {
-            u8 line[16];
-            memory_.load(plane, a, line, sizeof line);
-            memory_.store(plane, b, line, sizeof line);
-            a += 16, b += 16, inA += 16, inB += 16;
-            if (fromWidth && inA == fromWidth) {
-                a += fromGap, inA = 0;
+    changed(to, toWidth ? bytes / toWidth * (toWidth + toGap) : bytes, true);
+    u32 a = from, b = to, inA = 0, inB = 0;
+    for (u32 done = 0; done < bytes; done += 16) {
+        u8 line[16];
+        if (memory_.fine(a)) {
+            for (unsigned plane = 0; plane < memory_.planes(); ++plane) {
+                memory_.load(plane, a, line, sizeof line);
+                memory_.store(plane, b, line, sizeof line);
             }
-            if (toWidth && inB == toWidth) {
-                b += toGap, inB = 0;
-            }
+        } else {
+            memory_.load(0, a, line, sizeof line);
+            memory_.storeSame(b, line, sizeof line);
+        }
+        a += 16, b += 16, inA += 16, inB += 16;
+        if (fromWidth && inA == fromWidth) {
+            a += fromGap, inA = 0;
+        }
+        if (toWidth && inB == toWidth) {
+            b += toGap, inB = 0;
         }
     }
 }
@@ -294,6 +359,7 @@ void Gpu::transfer(u32 from, u32 to, u32 size, u32 toSize, u32 flags) {
         return unpack(input, bytes);
     };
     const u32 rows = toHeight / down, columns = toWidth / across;
+    changed(to, rows * columns * kTargetBytes[output], true);
     for (u32 y = 0; y < rows * scale; ++y) {
         for (u32 x = 0; x < columns * scale; ++x) {
             int sum[4]{};

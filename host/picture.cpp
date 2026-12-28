@@ -165,7 +165,8 @@ bool writePng(const char* path, const Picture& picture) {
     chunk(file, "IDAT", packed);
     chunk(file, "IEND", {});
     const std::unique_ptr<std::FILE, int (*)(std::FILE*)> out(std::fopen(path, "wb"), std::fclose);
-    return out && std::fwrite(file.data(), 1, file.size(), out.get()) == file.size();
+    return out && std::fwrite(file.data(), 1, file.size(), out.get()) == file.size() &&
+           std::fflush(out.get()) == 0;
 }
 
 } // namespace citrogx::host

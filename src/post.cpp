@@ -92,20 +92,30 @@ using native::Factor;
 constexpr Matrix kTexelCenters{{{239.f / 256, 0, 0, 0.5f / 256}, {0, 399.f / 512, 0, 112.5f / 512}}};
 constexpr Matrix kSamePixel{{{240.f / 256, 0, 0, 0}, {0, 400.f / 512, 0, 112.f / 512}}};
 
+// The corner passes use one texel for 2 x 2 pixels. With an uneven step, a long floor gets false shade.
+// The screen covers 120 x 200 texels. The blur of its last pixels reads 3 more columns and 6 more rows.
+// The shade of these texels reads 3 more. All passes write this area, so that no old memory shows.
+constexpr unsigned kPartWidth = 126, kPartHeight = 210;
+constexpr Matrix kEvenPixels{{{252.f / 256, 0, 0, -0.5f / 256}, {0, 420.f / 512, 0, 111.5f / 512}}};
+constexpr Matrix kPart{{{kPartWidth / 128.f, 0, 0, 0}, {0, kPartHeight / 256.f, 0, 0}}};
+constexpr Matrix kScreenPart{{{120.f / 128, 0, 0, 0}, {0, 200.f / 256, 0, 0}}};
+
 void fillRegister(std::int16_t (&color)[4], float value) {
     std::fill_n(color, 4, std::int16_t(value));
 }
 
 // Blur one direction. Set the distance of the side samples in texels.
 struct Blur {
-    Matrix side[2]{kUnit, kUnit};
+    Matrix side[2];
     Surface surface = hand::surface(hand::kBlur, hand::kReplace);
 
-    Blur(const native::Image* image, bool vertical, float texels, unsigned center, unsigned sides) {
+    Blur(const native::Image* image, const Matrix& part, bool vertical, float texels, unsigned center,
+         unsigned sides)
+        : side{part, part} {
         const float step = texels / float(vertical ? image->height : image->width);
         side[0].m[vertical][3] = -step, side[1].m[vertical][3] = step;
         surface.image[0] = surface.image[1] = surface.image[2] = image;
-        surface.texture[1] = &side[0], surface.texture[2] = &side[1];
+        surface.texture[0] = &part, surface.texture[1] = &side[0], surface.texture[2] = &side[1];
         std::fill_n(surface.colors.konst[0], 4, u8(center));
         std::fill_n(surface.colors.konst[1], 4, u8(sides));
     }
@@ -134,7 +144,7 @@ void Painter::spread(const Post& p) {
     // Three rounds of two directions reach about 20 pixels of the screen.
     for (const float texels : {1.3333f, 3.2f, 6.5f}) {
         for (const bool vertical : {false, true}) {
-            const Blur blur(fixed_.glow[1 + vertical], vertical, texels, 76, 90);
+            const Blur blur(fixed_.glow[1 + vertical], kUnit, vertical, texels, 76, 90);
             into(device::glow(2 - vertical));
             fill(blur.surface);
         }
@@ -144,29 +154,34 @@ void Painter::spread(const Post& p) {
 // Leave the shade in red of glow target 0 and the two depth ranges in green and blue.
 // Glow target 3 keeps the depth ranges of each pixel.
 void Painter::hollows(const Post& p) {
+    const auto part = [this](unsigned n) {
+        const device::Target& t = device::glow(n);
+        into(t, t.width * kPartWidth / 128, t.height * kPartHeight / 256);
+    };
     Surface ranges = hand::surface(hand::kRanges, hand::kReplace);
     ranges.image[0] = fixed_.depth;
-    ranges.texture[0] = &kTexelCenters;
+    ranges.texture[0] = &kEvenPixels;
     fillRegister(ranges.colors.color[0], 1);
-    into(device::glow(3));
+    part(3);
     fill(ranges);
 
     Surface both = hand::surface(hand::kBothRanges, hand::kReplace);
     both.image[0] = fixed_.glow[3];
+    both.texture[0] = &kPart;
     both.colors.color[0][0] = both.colors.color[0][1] = 255, both.colors.color[0][2] = 18;
     both.colors.color[1][1] = 243;
-    into(device::glow(0));
+    part(0);
     fill(both);
 
     // Add the shade of two directions. Whole texels never mix two depths.
     constexpr float kTexels = 3;
     for (const bool vertical : {false, true}) {
-        Matrix side[2]{kUnit, kUnit};
+        Matrix side[2]{kPart, kPart};
         const float step = kTexels / float(vertical ? fixed_.glow[3]->height : fixed_.glow[3]->width);
         side[0].m[vertical][3] = -step, side[1].m[vertical][3] = step;
         Surface deep = hand::surface(hand::kHollow, hand::pixels(hand::Added, hand::NoDepth));
         deep.image[0] = deep.image[1] = deep.image[2] = fixed_.glow[3];
-        deep.texture[0] = &side[0], deep.texture[1] = &side[1];
+        deep.texture[0] = &side[0], deep.texture[1] = &side[1], deep.texture[2] = &kPart;
         fillRegister(deep.colors.color[0], 127);
         deep.colors.color[0][3] = 48;
         deep.colors.color[1][0] = std::int16_t(p.corners * 255);
@@ -174,8 +189,8 @@ void Painter::hollows(const Post& p) {
     }
 
     for (const bool vertical : {false, true}) {
-        const Blur blur(fixed_.glow[vertical ? 2 : 0], vertical, 1.4f, 95, 80);
-        into(device::glow(vertical ? 0 : 2));
+        const Blur blur(fixed_.glow[vertical ? 2 : 0], kPart, vertical, 1.4f, 95, 80);
+        part(vertical ? 0 : 2);
         fill(blur.surface);
     }
 }
@@ -211,6 +226,7 @@ void Painter::post(const Post& p) {
         if (corners) {
             // The GPU reads the texel of a pixel before it writes the pixel.
             light.image[0] = fixed_.glow[0], light.image[1] = fixed_.glow[3];
+            light.texture[0] = light.texture[1] = &kScreenPart;
             light.image[2] = fixed_.texels, light.texture[2] = &kSamePixel;
             light.colors.color[0][3] = p.light ? 255 : 0;
         }

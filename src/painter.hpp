@@ -21,12 +21,20 @@ struct Fixed {
     // The screen buffers in place: color with filter, color and depth without.
     const native::Image *color{}, *texels{}, *depth{};
     const native::Image* glow[device::kGlows]{}; // Null without post().
-    const Vertex* screenQuad{};
+    const Vertex* targetQuads{};    // kTargetQuads quads in the space of a target, from -1 to 1.
     const native::Image* fogRamp{}; // Alpha increases from 0 to 1 along s.
     const native::Image* white{};
     const u16* quads{}; // Each quad uses indices 0, 1, 2, 0, 2, 3 relative to its first vertex.
 };
 constexpr unsigned kQuads = 4096;
+
+// The quads of Fixed::targetQuads that one pass draws.
+struct Quads {
+    u8 first, count;
+};
+constexpr Quads kWholeTarget{0, 1}, // UVs go from 0 to 1.
+    kScreenCopy{1, 4};              // The screen and eight pixels more at its two open sides.
+constexpr unsigned kTargetQuads = 5;
 
 unsigned crookedImages(); // Number of unaligned image references.
 
@@ -60,6 +68,7 @@ private:
     struct Cover {
         float u0, u1, v0, v1, uEnd, vEnd, width, height;
     };
+    static Cover cover(float x, float y, float width, float height);
     struct Line { // One texture coordinate: x * s + y * t + end.
         float x, y, end;
     };
@@ -69,12 +78,15 @@ private:
     };
 
     // Lists, targets and the camera. See painter.cpp.
-    void start();
-    void endList(unsigned copy, const ReadEntry* read = nullptr);
+    void start(u32 rgba);
+    void endList(device::After after, const ReadEntry* read = nullptr);
     void target(const device::Target& t);
     void drawTo(const device::Target& t);
     void into(const device::Target& t);
-    void fill(const Surface& s);
+    void into(const device::Target& t, unsigned width, unsigned height);
+    void fill(const Surface& s, Quads which = kWholeTarget);
+    void empty(u32 rgba);
+    void clear(u32 rgba);
     void dropTexels();
     void eye(const Eye& e);
     void sendProjection();
@@ -181,6 +193,7 @@ private:
     };
     Unit measured_[3]{}; // A zero row count disables the per-mesh transform.
     bool measures_{};
+    bool newImage_{}; // A unit has another image since the last draw.
 
     // Last values sent to the GPU.
     // Only restricted register fields can use a sentinel. RGBA values use all 32 bits.

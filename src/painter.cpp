@@ -10,10 +10,15 @@ namespace citrogx {
 
 using namespace native;
 
+namespace {
+// Depth goes from 1 at the near plane to 0 at the far plane.
+const u32 kDepthMap[2]{float24(-1), 0};
+} // namespace
+
 // ---- Lists ----
 
-// Restore GPU state at each frame boundary, including after a system applet.
-void Painter::start() {
+// Restore GPU state at each frame boundary, including after a system applet. Clear the screen.
+void Painter::start(u32 rgba) {
     Words& w = *w_;
     cellX_ = -1;
     uniformMask_ = 0;
@@ -24,10 +29,8 @@ void Painter::start() {
     w.run(reg::ColorRead, access, 4);
     access_ = 0x03030F0F;
 
-    // Depth decreases from 1 at the near plane to 0 at the far plane.
-    const u32 depthMap[2]{float24(-1), 0};
     w.one(reg::DepthMapEnable, 1);
-    w.run(reg::DepthMapScale, depthMap, 2);
+    w.run(reg::DepthMapScale, kDepthMap, 2);
     const u32 tests[4]{alphaTest_ = 0x10, marks_ = 0, markOperation_ = 0,
                        depth_ = kWriteColor | kWriteAlpha};
     w.run(reg::AlphaTest, tests, 4);
@@ -43,7 +46,6 @@ void Painter::start() {
     w.one(reg::EarlyDepthFunction, 0, 1);
     w.one(reg::EarlyDepthData, 0, 7);
     w.one(reg::ClipPlane, 0);
-    w.one(reg::ScissorMode, 0);
     w.one(reg::LightingEnable0, 0);
     w.one(reg::LightingEnable1, 1);
     w.one(reg::FogColor, 0);
@@ -67,21 +69,21 @@ void Painter::start() {
     units_ = bools_ = buffer_ = format_ = entry_ = kUnknown;
     motion_ = 1; // Force the initial upload.
     motion(0);
-    dropTexels();
+    empty(rgba);
 }
 
 // Keep the GPU state for the next list.
-void Painter::endList(unsigned copy, const ReadEntry* read) {
+void Painter::endList(device::After after, const ReadEntry* read) {
     Words& w = *w_;
     w.one(reg::PictureFlush, 1);
     w.one(reg::PictureInvalidate, 1);
-    if (copy == device::kNoCopy) {
+    if (after == device::After::Nothing) {
         w.one(reg::EarlyDepthClear, 1);
     }
     w.finish();
     count_.part[count_.parts++] = {listStart_,
                                    std::size_t(w.at() - listStart_),
-                                   copy,
+                                   after,
                                    read ? read->to : nullptr,
                                    read ? read->first : u16(0),
                                    read ? read->columns : u16(0)};
@@ -113,30 +115,68 @@ void Painter::drawTo(const device::Target& t) {
     dropTexels();
 }
 
-// Draw to all pixels of a small target.
+// Draw to all pixels of a target.
 void Painter::into(const device::Target& t) {
+    into(t, t.width, t.height);
+}
+
+// Draw to the part of a target with s and t near 0.
+void Painter::into(const device::Target& t, unsigned width, unsigned height) {
     drawTo(t);
-    const u32 viewport[4]{float24(t.width / 2.f), float31(2.f / t.width) << 1, float24(t.height / 2.f),
-                          float31(2.f / t.height) << 1};
+    const u32 viewport[4]{float24(width / 2.f), float31(2.f / width) << 1, float24(height / 2.f),
+                          float31(2.f / height) << 1};
     w_->run(reg::ViewportWidth, viewport, 4);
     w_->one(reg::ViewportPlace, 0);
     w_->one(reg::ScissorMode, 0);
 }
 
-// Draw one quad over the whole target. Keep the scene camera and the pose cache.
-void Painter::fill(const Surface& s) {
+// Draw over the target. Keep the scene camera and the pose cache.
+void Painter::fill(const Surface& s, Quads which) {
     static constexpr float identity[4][4]{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
     static constexpr float step[2]{1, 1};
     uniforms(R_Projection, 4, identity);
     surface(s, step, true);
     switches(false);
     motion(0);
-    vertices(device::physical(fixed_.screenQuad), Vertex::kFlags, sizeof(Vertex));
+    vertices(device::physical(fixed_.targetQuads + 4 * which.first), Vertex::kFlags, sizeof(Vertex));
     const Matrix* m = &kUnit;
     palette(&m, 1);
-    indexed(device::physical(fixed_.quads), 6, false);
+    indexed(device::physical(fixed_.quads), 6 * which.count, false);
     sendProjection();
     last_ = nullptr;
+}
+
+// Clear color, depth and marks. A fill job of its own can wait 2 ms for the system on an Old 3DS.
+void Painter::empty(u32 rgba) {
+    static constexpr auto one =
+        hand::look({{hand::keep(hand::Fixed), hand::keep(hand::Fixed), hand::C0}});
+    static constexpr Surface clear = hand::marked(
+        hand::surface(one, hand::pixels(hand::Opaque, hand::Opaque, {Compare::Always, true})),
+        Marks::Number, 0);
+    Surface s = clear;
+    for (unsigned c = 0; c < 4; ++c) {
+        s.colors.color[0][c] = std::int16_t(rgba >> (24 - 8 * c) & 255);
+    }
+    into(device::screen());
+    // Keep the quad inside the clip volume, and let the depth map write 0.
+    static constexpr u32 far[2]{};
+    w_->run(reg::DepthMapScale, far, 2);
+    fill(s);
+    w_->run(reg::DepthMapScale, kDepthMap, 2);
+}
+
+// Clear in the middle of a picture. The viewport and the scissor do not change.
+void Painter::clear(u32 rgba) {
+    if (cellX_ >= 0) {
+        return;
+    }
+    if (!w_->room(kFillRoom + 32)) {
+        count_.overflow = true;
+        return;
+    }
+    empty(rgba);
+    window(window_[0], window_[1], window_[2], window_[3]);
+    clip(scissor_);
 }
 
 // Switch between the screen and a cell of the silhouette atlas. Return the last entry consumed.
@@ -360,8 +400,17 @@ static bool shows(const CopyEntry& c) {
     return false;
 }
 
+// Map a rectangle of the screen to a copy. The copy lies on its side.
+Painter::Cover Painter::cover(float x, float y, float width, float height) {
+    constexpr float right = float(device::kScreenWidth), top = float(device::kScreenHeight);
+    return {(top - y) / 256,          -height / 256, 1 - x / 512, -width / 512, (top - 0.5f) / 256,
+            1 - (right - 0.5f) / 512, width,         height};
+}
+
+// Draw the copy in this list. A texel of the small copy is the mean of four pixels.
 void Painter::copy(const CopyEntry& c) {
-    if (unsigned(c.copy) >= device::kCopies || count_.parts + 1 >= device::kMostParts) {
+    const unsigned n = unsigned(c.copy);
+    if (n >= device::kCopies) {
         return;
     }
     if (!c.looked) {
@@ -370,21 +419,25 @@ void Painter::copy(const CopyEntry& c) {
     if (!c.shown && !c.keep) {
         return;
     }
-    // The screen copy is rotated. Exclude one screen pixel at the upper
-    // and right edges of a half-size copy to keep filtering inside the image.
-    const float width = float(device::kScreenWidth), height = float(device::kScreenHeight),
-                rim = c.copy == Copy::Soft ? 1.f : 0.f;
-    const float across = (width - rim) / width / 512, up = (height - rim) / height / 256;
-    covers_[unsigned(c.copy)] = {(height - rim) / 256 - c.y * up,
-                                 -c.height * up,
-                                 1 - c.x * across,
-                                 -c.width * across,
-                                 (height - std::max(rim, 0.5f)) / 256,
-                                 1 - (width - std::max(rim, 0.5f)) / 512,
-                                 c.width,
-                                 c.height};
-    endList(unsigned(c.copy));
-    dropTexels();
+    if (!w_->room(kFillRoom + 32)) {
+        count_.overflow = true;
+        return;
+    }
+    // The small copy has no alpha.
+    static constexpr auto color =
+        hand::look({{hand::keep(hand::Image0), hand::keep(hand::Fixed), hand::Full}});
+    static constexpr auto bytes = hand::look({{hand::keep(hand::Image0), hand::keep(hand::Image0)}});
+    Surface s = hand::surface(c.copy == Copy::Soft ? color : bytes,
+                              hand::pixels(hand::Opaque, hand::Opaque, hand::NoDepth));
+    s.image[0] = c.copy == Copy::Soft    ? fixed_.color
+                 : c.copy == Copy::Sharp ? fixed_.texels
+                                         : fixed_.depth;
+    covers_[n] = cover(c.x, c.y, c.width, c.height);
+    into(device::copyTarget(n));
+    fill(s, kScreenCopy);
+    drawTo(cellX_ < 0 ? device::screen() : device::silhouettes());
+    window(window_[0], window_[1], window_[2], window_[3]);
+    clip(scissor_);
 }
 
 void Painter::read(const ReadEntry& e) {
@@ -392,7 +445,8 @@ void Painter::read(const ReadEntry& e) {
     if ((halfway_ && !own) || count_.parts + 1 >= device::kMostParts) {
         return;
     }
-    endList(own ? device::kKeep : e.columns ? device::kReadDepth : device::kRead, &e);
+    using device::After;
+    endList(own ? After::Keep : e.columns ? After::ReadDepth : After::Read, &e);
     if (own) {
         dropTexels();
     }
@@ -413,28 +467,20 @@ Count Painter::paint(const Record& record, bool halfway, bool first, Words& out)
     ++stamp_;
     used_ = 0;
     video_.begin();
-    if (!out.room(fixed_.program.size() + kStartRoom)) {
+    if (!out.room(fixed_.program.size() + kStartRoom + kFillRoom)) {
         count_.overflow = true;
         if (out.room(10)) {
-            endList(device::kNoCopy);
+            endList(device::After::Nothing);
         }
         count_.words = unsigned(out.size());
         return count_;
     }
-    start();
+    start(record.clear);
     window(0, 0, device::kScreenWidth, device::kScreenHeight);
     ScissorEntry whole{};
     whole.width = device::kScreenWidth, whole.height = device::kScreenHeight;
     clip(whole);
-    constexpr float across = float(device::kScreenWidth) / 512, up = float(device::kScreenHeight) / 256;
-    covers_[kOwnPicture] = {up,
-                            -up,
-                            1,
-                            -across,
-                            up - 0.5f / 256,
-                            1 - across + 0.5f / 512,
-                            float(device::kScreenWidth),
-                            float(device::kScreenHeight)};
+    covers_[kOwnPicture] = cover(0, 0, device::kScreenWidth, device::kScreenHeight);
     for (const Entry* e = record.first; e; e = e->next) {
         if (!out.room(kSurfaceRoom + kGroupRoom + 32)) { // One draw, two spare commands and the end.
             count_.overflow = true;
@@ -469,6 +515,9 @@ Count Painter::paint(const Record& record, bool halfway, bool first, Words& out)
         case Kind::Post:
             post(static_cast<const PostEntry*>(e)->settings);
             break;
+        case Kind::Clear:
+            clear(static_cast<const ClearEntry*>(e)->rgba);
+            break;
         case Kind::Copy:
             copy(*static_cast<const CopyEntry*>(e));
             break;
@@ -485,7 +534,7 @@ Count Painter::paint(const Record& record, bool halfway, bool first, Words& out)
             }
         }
     }
-    endList(device::kNoCopy);
+    endList(device::After::Nothing);
     count_.words = unsigned(out.size());
     return count_;
 }

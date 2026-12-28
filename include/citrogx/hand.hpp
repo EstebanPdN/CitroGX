@@ -71,8 +71,9 @@ constexpr Half fourfold(Half h) {
     return {h.function, h.a, h.b, h.c, 2};
 }
 
-// Reject an invalid constant expression. At run time, make the draw fail validLook().
-inline void rejectLook(native::Look& look) {
+// Stop the compilation of an invalid constant look. The compiler shows the line of the call with the
+// broken rule. At run time, make the draw fail validLook().
+inline void rejectLook(native::Look& look, const char* /*rule*/) {
     look.stageCount = 7;
 }
 
@@ -112,7 +113,7 @@ struct Stage {
 
 constexpr void addStage(native::Look& l, const Stage& s) {
     if (l.stageCount >= 6) {
-        rejectLook(l);
+        rejectLook(l, "A look has six stages at most.");
         return;
     }
     native::LookStage& t = l.stage[l.stageCount];
@@ -133,14 +134,13 @@ constexpr void addStage(native::Look& l, const Stage& s) {
                 ++read;
             }
             if (arg[i].source == Start.source && !l.stageCount) {
-                rejectLook(l); // Stage 0 cannot read the buffer.
+                rejectLook(l, "Stage 0 cannot read the buffer.");
                 return;
             }
         }
-        // After stage 0, use at most two texture or raster inputs per three-input operation.
         const bool three = half[h]->function == 4 || half[h]->function >= 8;
         if (l.stageCount && three && read == 3) {
-            rejectLook(l);
+            rejectLook(l, "After stage 0, a stage reads at most two images or raster colors.");
             return;
         }
         t.combiner |= std::uint32_t(half[h]->function) << 16 * h;
@@ -171,7 +171,7 @@ constexpr native::Look look(std::initializer_list<Stage> stages, Constant start 
 constexpr native::Look from(native::Look l, unsigned unit, native::Generator generator,
                             bool divided = false) {
     if (unit >= 3 || (unit && divided)) {
-        rejectLook(l);
+        rejectLook(l, "Use unit 0, 1 or 2. Only unit 0 can divide.");
         return l;
     }
     l.coordinate[unit] = {generator, 0xFF, divided, 0};
@@ -180,7 +180,7 @@ constexpr native::Look from(native::Look l, unsigned unit, native::Generator gen
 // Store stage n (0 to 3) in the buffer. Read the result from stage n + 2.
 constexpr native::Look keeping(native::Look l, unsigned n) {
     if (n > 3 || n + 2u >= l.stageCount) {
-        rejectLook(l);
+        rejectLook(l, "Keep stage 0, 1, 2 or 3 and read it two stages later.");
         return l;
     }
     l.bufferUpdate |= std::uint8_t(0x11u << n);
@@ -195,10 +195,6 @@ constexpr native::Look raster(native::Look l, Constant low, Constant high) {
 }
 // Add a fog ramp. This requires one free unit and one free stage.
 constexpr native::Look fogged(native::Look l) {
-    if (l.stageCount >= 6) {
-        rejectLook(l);
-        return l;
-    }
     for (unsigned unit = 0; unit < 3; ++unit) {
         if (l.unit[unit] != native::U_None) {
             continue;
@@ -209,7 +205,7 @@ constexpr native::Look fogged(native::Look l) {
                  {mix(Before, Fixed, alphaOf({std::uint8_t(3 + unit), 0, 0})), keep(Before), FogColor});
         return l;
     }
-    rejectLook(l);
+    rejectLook(l, "Fog uses one free texture unit.");
     return l;
 }
 

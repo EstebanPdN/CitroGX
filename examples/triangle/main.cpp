@@ -9,7 +9,8 @@ namespace material = gx::hand;
 
 constexpr auto color = material::keep(material::Raster);
 constexpr auto look = material::look({{color, color}});
-constexpr auto surface = material::surface(look, material::pixels(material::Opaque, material::NoDepth));
+constexpr auto pixels = material::pixels(material::Opaque, material::NoDepth);
+constexpr auto surface = material::surface(look, pixels);
 constexpr float projection[4][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
 
 bool draw(float angle) {

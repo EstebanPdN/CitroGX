@@ -108,7 +108,12 @@ inline void apply(const Matrix& a, const float* p, float* r) {
     }
 }
 
+inline float length(const float* v) {
+    return std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+}
+
 // Interpolate camera positions in world space. Restore the axes in view space.
+// A view can also scale the world, for example for a map. Keep that scale.
 inline Matrix halfwayView(const Matrix& a, const Matrix& b) {
     Matrix r = middle(a, b);
     const auto unit = [](float* v) {
@@ -139,6 +144,12 @@ inline Matrix halfwayView(const Matrix& a, const Matrix& b) {
                            : 1.f;
     x[0] = side * (y[1] * z[2] - y[2] * z[1]), x[1] = side * (y[2] * z[0] - y[0] * z[2]),
     x[2] = side * (y[0] * z[1] - y[1] * z[0]);
+    for (int i = 0; i < 3; ++i) {
+        const float scale = (length(a.m[i]) + length(b.m[i])) / 2;
+        for (int j = 0; j < 3; ++j) {
+            r.m[i][j] *= scale;
+        }
+    }
     Matrix ia, ib;
     if (!inverse(a, ia) || !inverse(b, ib)) {
         return b;

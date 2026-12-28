@@ -46,7 +46,8 @@ enum ImageFlag : std::uint8_t {
     ImageBlended = 32, // Enable mipmap blending with minFilter 4 or 5.
 };
 
-// Store GPU textures with the bottom row first. Pad partial rows and columns with edge texels.
+// The first row in memory lies at t = 1 and the last row at t = 0. Keep a small picture at s = 0 and
+// t = 0. Fill the rest of the stored size with copies of its edge texels.
 struct Image {
     PixelFormat format;
     std::uint8_t alpha;                 // 0 opaque, 1 binary, 2 smooth.
@@ -68,8 +69,8 @@ struct Image {
 static_assert(sizeof(Image) == 0x20 && offsetof(Image, width) == 2 && offsetof(Image, wrapS) == 6 &&
               offsetof(Image, data) == 0x1C);
 
-// Return the texel index in 8 x 8 Morton tiles. Use the stored width in texels.
-// Count rows from the bottom.
+// Return the texel index in 8 x 8 Morton tiles. Row 0 is the first row in memory. Use the stored
+// width in texels.
 constexpr unsigned texelIndex(unsigned column, unsigned row, unsigned width) {
     constexpr auto spread = [](unsigned v) { return (v & 1) | (v & 2) << 1 | (v & 4) << 2; };
     return ((row >> 3) * (width >> 3) + (column >> 3)) * 64 +

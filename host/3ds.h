@@ -55,7 +55,8 @@ Thread threadCreate(ThreadFunc entry, void* argument, size_t stack, int priority
 Result threadJoin(Thread thread, u64 nanoseconds);
 void threadFree(Thread thread);
 
-u64 svcGetSystemTick(void); /* 268 111 856 ticks per second. */
+#define SYSCLOCK_ARM11 268111856
+u64 svcGetSystemTick(void); /* SYSCLOCK_ARM11 ticks for each second. */
 void svcSleepThread(s64 nanoseconds);
 
 /* One host block holds VRAM and then linear memory, so that an offset between them fits in 32 bits. */
@@ -115,7 +116,23 @@ void GPUCMD_GetBuffer(u32** words, u32* size, u32* offset);
 typedef enum { GSP_BGR8_OES = 1, GSP_RGB565_OES = 2 } GSPGPU_FramebufferFormat;
 typedef enum { GFX_TOP, GFX_BOTTOM } gfxScreen_t;
 typedef struct PrintConsole PrintConsole;
-enum { KEY_A = BIT(0), KEY_START = BIT(3) };
+enum {
+    KEY_A = BIT(0),
+    KEY_B = BIT(1),
+    KEY_SELECT = BIT(2),
+    KEY_START = BIT(3),
+    KEY_DRIGHT = BIT(4),
+    KEY_DLEFT = BIT(5),
+    KEY_DUP = BIT(6),
+    KEY_DDOWN = BIT(7),
+    KEY_R = BIT(8),
+    KEY_L = BIT(9),
+    KEY_X = BIT(10),
+    KEY_Y = BIT(11)
+};
+typedef struct {
+    s16 dx, dy;
+} circlePosition;
 
 void gfxInit(GSPGPU_FramebufferFormat top, GSPGPU_FramebufferFormat bottom, bool video);
 void gfxExit(void);
@@ -123,7 +140,23 @@ PrintConsole* consoleInit(gfxScreen_t screen, PrintConsole* console); /* Text go
 void gspWaitForVBlank(void);
 void hidScanInput(void);
 u32 hidKeysDown(void);
-bool aptMainLoop(void); /* False after the number of calls in hostFrames(). */
+void hidCircleRead(circlePosition* position); /* Always at the middle. */
+bool aptMainLoop(void);                       /* False after the number of calls in hostFrames(). */
+
+/* A computer has no HOME menu. It never calls a hook. */
+typedef enum {
+    APTHOOK_ONSUSPEND,
+    APTHOOK_ONRESTORE,
+    APTHOOK_ONSLEEP,
+    APTHOOK_ONWAKEUP,
+    APTHOOK_ONEXIT
+} APT_HookType;
+typedef void (*aptHookFn)(APT_HookType hook, void* argument);
+typedef struct {
+    aptHookFn callback;
+} aptHookCookie;
+void aptHook(aptHookCookie* cookie, aptHookFn callback, void* argument);
+void aptUnhook(aptHookCookie* cookie);
 
 /* Extra calls for the computer. */
 void hostFrames(unsigned count);

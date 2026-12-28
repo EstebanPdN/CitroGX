@@ -67,9 +67,18 @@ target_link_libraries(citrogx PUBLIC ctru m)
 
 option(CITROGX_EXAMPLE "Build the examples" ${PROJECT_IS_TOP_LEVEL})
 if(CITROGX_EXAMPLE)
-    foreach(example IN ITEMS triangle cube)
+    # The larger examples share shapes, textures and scenes.
+    add_library(scenes STATIC
+        examples/scenes/cave.cpp
+        examples/scenes/figures.cpp
+        examples/scenes/island.cpp
+        examples/scenes/room.cpp
+    )
+    target_link_libraries(scenes PUBLIC CitroGX::CitroGX)
+    target_compile_options(scenes PRIVATE -Wall -Wextra)
+    foreach(example IN ITEMS triangle cube materials effects)
         add_executable(${example} examples/${example}/main.cpp)
-        target_link_libraries(${example} PRIVATE CitroGX::CitroGX)
+        target_link_libraries(${example} PRIVATE scenes)
         ctr_create_3dsx(${example} NOSMDH)
     endforeach()
 endif()

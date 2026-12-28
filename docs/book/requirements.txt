@@ -1,0 +1,8 @@
+# The packages for build.py, draw.py and art.py.
+brotli==1.2.1
+fonttools==4.69.1
+latex2mathml==3.81.1
+markdown-it-py==4.4.0
+mdit-py-plugins==0.8.0
+Pygments==2.21.1
+pypdf==7.4.2

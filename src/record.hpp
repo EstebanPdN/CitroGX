@@ -18,7 +18,8 @@ enum class Kind : std::uint8_t {
     Read,
     Silhouette,
     Mist,
-    Post
+    Post,
+    Clear
 };
 
 struct Entry {
@@ -75,6 +76,9 @@ struct SilhouetteEntry : Entry {
 }; // kSilhouettes: back to the picture
 struct PostEntry : Entry {
     Post settings;
+};
+struct ClearEntry : Entry { // Color, far depth and no marks, for the whole screen.
+    std::uint32_t rgba;
 };
 
 class Record {

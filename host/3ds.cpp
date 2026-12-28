@@ -100,7 +100,7 @@ void threadFree(Thread thread) {
 u64 svcGetSystemTick(void) {
     static const auto start = std::chrono::steady_clock::now();
     const std::chrono::duration<double> passed = std::chrono::steady_clock::now() - start;
-    return u64(passed.count() * 268111856.0);
+    return u64(passed.count() * SYSCLOCK_ARM11);
 }
 void svcSleepThread(s64 nanoseconds) {
     std::this_thread::sleep_for(std::chrono::nanoseconds(nanoseconds));
@@ -164,7 +164,12 @@ struct Heap {
         if (!bytes) {
             std::abort();
         }
-        std::memset(bytes, 0, kVideoBytes + gLinearBytes);
+        // The console does not clear its memory. Noise shows a read of data that nobody wrote.
+        u32 noise = 1;
+        for (std::size_t at = 0; at < kVideoBytes + gLinearBytes; at += sizeof noise) {
+            noise ^= noise << 13, noise ^= noise >> 17, noise ^= noise << 5;
+            std::memcpy(bytes + at, &noise, sizeof noise);
+        }
         bank[0].place(bytes, kBankBytes);
         bank[1].place(bytes + kBankBytes, kBankBytes);
         linear.place(bytes + kVideoBytes, gLinearBytes);
@@ -192,17 +197,26 @@ size_t hostLinearSize(void) {
     return gLinearBytes;
 }
 
-void* vramMemAlign(size_t size, size_t alignment) {
+namespace {
+
+// As in libctru, a block that may go in both banks goes in the bank with more free memory.
+void* video(size_t size, size_t alignment, unsigned banks) {
     Heap& h = heap();
     const std::lock_guard hold(h.lock);
-    void* p = h.bank[0].take(size, std::max<size_t>(alignment, 128));
-    return p ? p : h.bank[1].take(size, std::max<size_t>(alignment, 128));
+    const unsigned first =
+        banks == VRAM_ALLOC_ANY ? h.bank[0].left() < h.bank[1].left() : banks == VRAM_ALLOC_B;
+    void* p = h.bank[first].take(size, std::max<size_t>(alignment, 16));
+    return !p && banks == VRAM_ALLOC_ANY ? h.bank[!first].take(size, std::max<size_t>(alignment, 16))
+                                         : p;
+}
+
+} // namespace
+
+void* vramMemAlign(size_t size, size_t alignment) {
+    return video(size, alignment, VRAM_ALLOC_ANY);
 }
 void* vramAllocAt(size_t size, vramAllocPos bank) {
-    Heap& h = heap();
-    const std::lock_guard hold(h.lock);
-    void* p = bank & VRAM_ALLOC_A ? h.bank[0].take(size, 128) : nullptr;
-    return !p && bank & VRAM_ALLOC_B ? h.bank[1].take(size, 128) : p;
+    return video(size, 128, bank);
 }
 void* vramAlloc(size_t size) {
     return vramAllocAt(size, VRAM_ALLOC_ANY);
@@ -284,6 +298,15 @@ void hidScanInput(void) {
 u32 hidKeysDown(void) {
     return gDown;
 }
+void hidCircleRead(circlePosition* position) {
+    *position = {};
+}
 bool aptMainLoop(void) {
     return gFramesLeft && gFramesLeft--;
+}
+void aptHook(aptHookCookie* cookie, aptHookFn callback, void*) {
+    cookie->callback = callback;
+}
+void aptUnhook(aptHookCookie* cookie) {
+    cookie->callback = nullptr;
 }

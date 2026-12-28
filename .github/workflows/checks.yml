@@ -1,20 +1,35 @@
-name: Host tests
+name: CitroGX checks
 on: [push, pull_request]
 
 permissions:
   contents: read
 
 jobs:
-  contracts:
+  checks:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
+    container:
+      image: devkitpro/devkitarm@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Configure host tests
-        run: cmake -S . -B build-host -DCITROGX_HOST_TESTS=ON -DCMAKE_BUILD_TYPE=Release
-      - name: Build contracts
-        run: cmake --build build-host
-      - name: Test contracts and shader paths
-        run: ctest --test-dir build-host --output-on-failure
+      - name: Check the manual and README images
+        run: python3 -IB tests/docs.py
+      - name: Build the software PICA200, tests and examples
+        run: |
+          cmake -S . -B build-host -G Ninja -DCITROGX_HOST_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+          # Require the picture target even if CMake cannot find picasso.
+          cmake --build build-host --target contracts pictures triangle cube materials effects
+      - name: Check contracts, vertex programs and pictures
+        run: ctest --test-dir build-host --output-on-failure --no-tests=error
+      - name: Run the host examples
+        run: python3 -IB tests/examples.py build-host/host
+      - name: Build the 3DS library and four examples
+        run: |
+          cmake -S . -B build-3ds -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/3DS.cmake"
+          cmake --build build-3ds
+          for file in libcitrogx.a triangle.3dsx cube.3dsx materials.3dsx effects.3dsx; do
+            test -s "build-3ds/$file"
+          done

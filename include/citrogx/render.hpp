@@ -11,6 +11,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <type_traits>
 
 namespace citrogx {
 
@@ -38,35 +40,37 @@ enum class Marks : std::uint8_t {
 
 // Bind images and transforms by texture unit. The surface borrows all pointers.
 struct Surface {
-    const native::Look* look;
-    const native::Image* image[3]; // Use white for missing images. Fog units use the built-in ramp.
-    const Matrix* texture[3];      // Null selects the identity matrix.
-    const Light* light[2];         // Null disables the light.
-    native::Registers colors;
-    native::PixelState pixel;
-    float fogStart, fogEnd;     // Eye distances. Fog requires fogEnd > fogStart.
-    std::uint16_t channel[2];   // ChannelBit masks for RGB and alpha.
-    std::uint8_t worldTextures; // Bit n selects world space for position or normal input on unit n.
-    bool fogRound;              // Increase fog distance toward the sides of the view.
-    Marks marks;
-    std::uint8_t mark;      // Bit index 0 to 7, or the full byte for Marks::Number.
-    std::uint16_t reserved; // Bit n bypasses the space transform for unit n.
+    const native::Look* look{};
+    const native::Image* image[3]{}; // Use white for missing images. Fog units use the built-in ramp.
+    const Matrix* texture[3]{};      // Null selects the identity matrix.
+    const Light* light[2]{};         // Null disables the light.
+    native::Registers colors{};
+    native::PixelState pixel{};
+    float fogStart{}, fogEnd{};   // Eye distances. Fog requires fogEnd > fogStart.
+    std::uint16_t channel[2]{};   // ChannelBit masks for RGB and alpha.
+    std::uint8_t worldTextures{}; // Bit n selects world space for position or normal input on unit n.
+    bool fogRound{};              // Increase fog distance toward the sides of the view.
+    Marks marks{};
+    std::uint8_t mark{};      // Bit index 0 to 7, or the full byte for Marks::Number.
+    std::uint16_t reserved{}; // Bit n bypasses the space transform for unit n.
 };
 static_assert(sizeof(Matrix) == 48);
 
 // Supply count matrices in each non-null matrix array. Include all referenced indices.
 struct Pose {
-    const Matrix* now;
-    const Matrix* before;     // Previous step. Null disables pose interpolation.
-    const std::uint8_t* even; // One byte per matrix. Zero requests a scale check for normals.
-                              // Null assumes uniform scale for all matrices.
-    std::uint16_t count;
-    bool eye;  // Matrices map to eye space instead of world space.
-    bool bent; // Generate coordinates from transformed vertices.
+    const Matrix* now{};
+    // Previous step. Null disables pose interpolation. Also use null for a matrix with weights or with
+    // different scales that turns by more than 45 degrees in one step. Its mean is too small.
+    const Matrix* before{};
+    const std::uint8_t* even{}; // One byte per matrix. Zero requests a scale check for normals.
+                                // Null assumes uniform scale for all matrices.
+    std::uint16_t count{};
+    bool eye{};  // Matrices map to eye space instead of world space.
+    bool bent{}; // Generate coordinates from transformed vertices.
 
-    // Initialize both cache fields to zero. Only the worker writes them.
-    mutable std::uint32_t stamp;
-    mutable std::uint32_t made;
+    // Cache fields of the worker. Do not write them.
+    mutable std::uint32_t stamp{};
+    mutable std::uint32_t made{};
 };
 
 // Batch vertex layouts. Store color as RGBA bytes.
@@ -159,15 +163,22 @@ void blendLevels(bool on);                          // Allow mipmap blending on 
 unsigned refreshes();             // Top LCD refresh counter.
 void waitRefresh(unsigned count); // Wait for the absolute refresh count.
 
-// Step allocators return raw storage. Zero size, overflow or lack of space returns null.
-// Use types that fit the alignment of the selected allocator.
+// Allocate memory for one step. Zero size, overflow or lack of space returns null.
+// Use types that fit the alignment of the selected allocator. The memory holds the bytes of an
+// older step. Only keep() gives a type its default values. It leaves a type without them as it is.
 unsigned step();                   // Current step number. endStep() advances it.
 void* keepBytes(std::size_t size); // 8-byte alignment.
 template <class T> T* keep(std::size_t count = 1) {
     if (count > SIZE_MAX / sizeof(T)) {
         return nullptr;
     }
-    return static_cast<T*>(keepBytes(count * sizeof(T)));
+    auto* p = static_cast<T*>(keepBytes(count * sizeof(T)));
+    if constexpr (!std::is_trivially_default_constructible_v<T>) {
+        if (p) {
+            std::uninitialized_value_construct_n(p, count);
+        }
+    }
+    return p;
 }
 void* vertexBytes(std::size_t size); // 32-byte alignment.
 template <class T> T* vertices(std::size_t count) {
@@ -262,14 +273,13 @@ enum class Copy : std::uint8_t {
     Count
 };
 void copyPicture(Copy copy, float x, float y, float width, float height, bool keep = false);
-constexpr unsigned kMostCopies =
-    24; // Requests per step. Copies and readbacks share seven slots per picture.
+constexpr unsigned kMostCopies = 24; // Requests per step. A copy is a draw in the list.
 // Use 128-byte aligned linear memory of at least kPictureBytes for keepPicture().
 // Set ImageFrame and kOwnPicture to sample the tiled RGBA8 buffer.
 constexpr std::size_t kPictureBytes = 256 * 512 * 4;
 constexpr std::uint8_t kOwnPicture = std::uint8_t(Copy::Count);
 void keepPicture(void* pixels);
-// Draw a full-screen color and far depth. Reset the view, viewport and scissor.
+// Draw a full-screen color, far depth and zero marks. Reset the view, viewport and scissor.
 void emptyPicture();
 void emptyPicture(const std::uint8_t (&rgba)[4]);
 
@@ -283,7 +293,8 @@ const native::Image* silhouettes();
 struct Place {
     float s, t;
 };
-// Map cell coordinates from the top left (0 to 1) to atlas UVs.
+// Map cell coordinates from the top left (0 to 1) to atlas UVs. With the linear filter, stay half a texel
+// (0.5 / kSilhouetteSize) from the edges. The filter reads the next cell there.
 constexpr Place inSilhouette(unsigned number, float s, float t) {
     constexpr float size = float(kSilhouetteSize);
     return {(float(number & 1) + s) * size / 256, (float(number >> 1) + 1 - t) * size / 512};
@@ -328,7 +339,7 @@ struct Numbers {
     unsigned timedPictures;       // Timed presentations since the last interval reset.
     float peakBuildMs, peakGpuMs; // Interval peaks, including intermediate pictures.
     float buildMs, gpuMs;         // Build and GPU time for the displayed picture.
-    float transferMs, clearMs;    // Included in gpuMs.
+    float transferMs;             // Copy to the LCD buffer. Included in gpuMs.
     unsigned draws, triangles, culledTriangles, words, recordBytes, vertexBytes;
     unsigned pictures, late;   // Presented pictures and repeated refreshes.
     std::uint64_t refreshTick; // System tick at the last refresh.

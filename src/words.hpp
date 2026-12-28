@@ -79,11 +79,11 @@ enum : unsigned {
     FloatIndex = 0x2C0,
     FloatData = 0x2C1,
 };
-constexpr unsigned kUnitBorder[3]{0x081, 0x091,
-                                  0x099}; // Border colour, size, parameters, levels, address
+// Each texture unit: border color, size, parameters, levels, address.
+constexpr unsigned kUnitBorder[3]{0x081, 0x091, 0x099};
 constexpr unsigned kUnitType[3]{0x08E, 0x096, 0x09E};
-constexpr unsigned kStage[6]{0x0C0, 0x0C8, 0x0D0,
-                             0x0D8, 0x0F0, 0x0F8}; // Source, operand, combiner, constant, scale
+// Each stage: sources, operands, operation, constant, scale.
+constexpr unsigned kStage[6]{0x0C0, 0x0C8, 0x0D0, 0x0D8, 0x0F0, 0x0F8};
 } // namespace reg
 
 constexpr u32 commandHead(unsigned reg, unsigned mask, unsigned further, bool nextRegisters) {
