@@ -336,7 +336,8 @@ void reportStall() {
 
 // Complete the report before either waiter observes the timeout.
 void checkStallLocked() {
-    if (gStalled || (!gWaiting && !gStarved) || milliseconds(svcGetSystemTick() - gStarted) <= 4000) {
+    // In an emulator, the tick of this core can be behind the tick of the core that started the job.
+    if (gStalled || (!gWaiting && !gStarved) || s64(svcGetSystemTick() - gStarted) <= s64(4000 * kTicksPerMs)) {
         return;
     }
     reportStall();
