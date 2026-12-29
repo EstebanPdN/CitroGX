@@ -3,7 +3,7 @@
 
 .fvec palette[60]        ; Three rows for each matrix. Positions go to view space.
 .fvec projection[4]
-.fvec texture[9]         ; Row 0 has the scale (xy) and the offset (zw) of the coordinates.
+.fvec texture[9]         ; Rows 0 and 1 make s and t from (s, t, 0, 1) or from (normal, 1).
 .fvec fog                ; x: scale, y: start
 .fvec low
 .fvec slope
@@ -71,14 +71,14 @@
         nop
     .end
     ifu reflect
-        mov r2.xy, r3
-        nop
+        mov r2.xyz, r3
+        mov r2.w, k.y
     .else
         mov r2.xy, first
-        nop
+        mov r2.zw, k.xxxy
     .end
-    mul r11.xy, texture[0].xyyy, r2
-    add r11.xy, texture[0].zwww, r11
+    dp4 r11.x, texture[0], r2
+    dp4 r11.y, texture[1], r2
     mov r11.zw, k.y
 
     ifu fogged

@@ -22,13 +22,20 @@ typedef enum N64Mode {
     N64_CLEAR_DECAL_Z,
     N64_CLEAR_WRITE_Z,   /* Test and write depth, and mix the colors. */
     N64_CLEAR_EDGE_Z,    /* N64_CLEAR_Z without the pixels of zero alpha. */
-    N64_MODES,
+    N64_MODES,           /* The numbers from here on are the pixel states of the tables. */
     N64_BY_LAYER = 0xFF  /* Use the mode of the caller. */
 } N64Mode;
 
+/* Pixel tests and blend of a port with its own rules. The words have the form of
+ * citrogx::native::PixelState. The bias moves the surface nearer by this part of its distance. */
+typedef struct N64Pixel {
+    uint32_t alphaTest, blend, depth;
+    float bias;
+} N64Pixel;
+
 /* The color that a combiner stage reads from its constant. */
 typedef enum N64Constant {
-    N64_ZERO,
+    N64_ZERO,            /* For both color and alpha: the constant in the words of the combiner. */
     N64_ONE,
     N64_PRIMITIVE,
     N64_ENVIRONMENT,
@@ -55,21 +62,29 @@ enum N64MaterialFlag {
     N64_OWN_ENVIRONMENT = 16,
     N64_OWN_LIGHT = 32,
     N64_OWN_FOG = 64,
-    N64_POINTS = 128      /* No texture filter. */
+    N64_POINTS = 128,     /* No texture filter. */
+    N64_WORLD_LIGHT = 256,/* The direction to the light is in the space of the world, not of the camera. */
+    N64_WORLD_REFLECT = 512, /* The reflection does not turn with the camera. */
+    N64_REFLECT_TURNED = 1024, /* The up side of the normal gives s and the right side gives t. */
+    N64_PICTURE = 2048    /* The image is the last citrogx::copyPicture() of Copy::Soft. */
 };
 enum N64Cull { N64_CULL_NONE, N64_CULL_BACK, N64_CULL_FRONT, N64_CULL_BOTH };
 
+#define N64_SCROLLS 4
 typedef struct N64Material {
     uint16_t image;       /* Number in the pack, or 0xFFFF. */
     uint8_t combiner;
-    uint8_t mode;         /* N64Mode */
-    uint8_t flags;
+    uint8_t mode;         /* N64Mode, or N64_MODES + the number of an N64Pixel. */
+    uint16_t flags;
     uint8_t cull;
+    uint8_t scroll;       /* 1 to N64_SCROLLS: the entry of N64State::scroll that moves the image. */
     uint8_t wrapS, wrapT; /* 0 clamp, 1 repeat, 2 mirror. */
+    uint8_t reserved[2];
     float uv[4];          /* Scale and offset from the vertex to the stored image. */
+    float scrollBy[2];    /* Image sizes for each unit of N64State::scroll. */
     uint8_t primitive[4], environment[4], fog[4];
     uint8_t ambient[4], light[4];
-    int8_t direction[4];  /* To the light, in the space of the camera. */
+    int8_t direction[4];  /* To the light, in the space of the camera. See N64_WORLD_LIGHT. */
     float fogScale, fogStart; /* Fog = depth * scale + start. Depth is z / w after the projection. */
 } N64Material;
 
@@ -94,8 +109,9 @@ typedef struct N64List {
     uint8_t primitive[4], environment[4];
 } N64List;
 
-/* The GPU data of a game. Put it in linear memory, aligned to 128 bytes.
- * citrogx::native::Image records start at imageStart. Vertices and indices follow. */
+/* The GPU data of a game, or of one level. Put it in linear memory, aligned to 128 bytes.
+ * citrogx::native::Image records start at imageStart. Vertices and indices follow.
+ * The tables are in the program, or in the pack too. Such a pack can load from a card. */
 typedef struct N64Pack {
     uint32_t magic; /* "N64P" */
     uint32_t version;
@@ -104,16 +120,36 @@ typedef struct N64Pack {
     uint32_t imageStart, imageCount;
     uint32_t vertexStart, vertexCount;
     uint32_t indexStart, indexCount;
-    uint32_t reserved[22];
+    uint32_t combinerStart, combinerCount; /* N64Combiner */
+    uint32_t pixelStart, pixelCount;       /* N64Pixel */
+    uint32_t materialStart, materialCount; /* N64Material */
+    uint32_t partStart, partCount;         /* N64FilePart */
+    uint32_t listStart, listCount;         /* N64FileList */
+    uint32_t extraStart, extraSize;        /* Bytes for the program. */
+    uint32_t reserved[10];
 } N64Pack;
 #define N64_PACK_MAGIC 0x5034364Eu
-#define N64_PACK_VERSION 1u
+#define N64_PACK_VERSION 2u
+
+/* N64Part and N64List without addresses. open() makes the records of the program from them. */
+typedef struct N64FilePart {
+    uint32_t material, firstIndex, indexCount;
+} N64FilePart;
+typedef struct N64FileList {
+    uint32_t firstPart;
+    uint16_t partCount, flags;
+    uint32_t firstVertex;
+    float center[3], extent[3];
+    uint8_t primitive[4], environment[4];
+} N64FileList;
 
 /* The tables that the program contains. */
 typedef struct N64Tables {
     uint32_t key;
     const N64Combiner* combiners;
     uint32_t combinerCount;
+    const N64Pixel* pixels; /* Optional. */
+    uint32_t pixelCount;
 } N64Tables;
 
 /* One texture that the program uses by name. */
@@ -138,6 +174,8 @@ typedef struct N64State {
     uint8_t ambient[4], light[4];
     int8_t direction[4];
     float fogScale, fogStart;
+    float offset[2];               /* Moves each image, in image sizes. */
+    float scroll[N64_SCROLLS][2];  /* Moves the images of the materials with a scroll number. */
     uint8_t mode;      /* For the materials with N64_BY_LAYER. */
     uint8_t mirrored;  /* The matrix turns the triangles over. */
     uint8_t reserved[2];

@@ -171,8 +171,8 @@ void Painter::surface(const Surface& s, const float* step, bool byHand) {
         return;
     }
     n64Material_ = nullptr;
-    if (combiner_ != ~0u) { // The N64 stage changed the combiner behind the cache.
-        combiner_ = ~0u;
+    if (combiner_) { // The N64 stage changed the combiner behind the cache.
+        combiner_ = nullptr;
         buffer_ = kUnknown;
     }
     last_ = &s;

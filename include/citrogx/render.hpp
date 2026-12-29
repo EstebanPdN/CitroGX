@@ -283,6 +283,16 @@ void keepPicture(void* pixels);
 void emptyPicture();
 void emptyPicture(const std::uint8_t (&rgba)[4]);
 
+// Draw to the lower screen. The calls until upperScreen() draw to its 320 x 240 pixels, from the top
+// left. Set the camera of each screen after you select it. Do not make copies, readbacks or depth
+// queries on the lower screen. The renderer draws it with the last picture of the step. In a step without
+// lowerScreen(), the LCD keeps its picture. Use it once in a step, and at most in every second refresh.
+// Return false if there is no memory for its buffers. The upper screen then stays selected.
+bool lowerScreen(std::uint32_t rgba = 0x000000FF);
+void upperScreen();
+// The last complete picture: 320 columns of 240 RGB565 pixels each, from bottom to top. Can be null.
+const std::uint16_t* lowerPicture();
+
 // Select and clear a 128 x 128 cell by index. Draw without depth in cell coordinates.
 // Both pictures share the cells. Call picture() to restore the viewport and scissor.
 // Set the camera again after picture().

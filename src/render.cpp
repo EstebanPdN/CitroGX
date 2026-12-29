@@ -412,7 +412,7 @@ static bool startWith(void (*report)(const char*), bool post, bool n64) {
     if (gThread || device::stalled()) {
         return false;
     }
-    if (!device::start(report, post)) {
+    if (!device::start(report, post, !n64)) {
         return false;
     }
     gStepMemory = device::linear(kSteps * kStepBytes, 128);
@@ -1171,7 +1171,7 @@ void post(const Post& settings) {
 }
 
 void copyPicture(Copy copy, float x, float y, float width, float height, bool keep) {
-    if (copy >= Copy::Count || gCopies == kMostCopies || !(width > 0 && height > 0)) {
+    if (copy >= Copy::Count || !gFixed.copies[unsigned(copy)] || gCopies == kMostCopies || !(width > 0 && height > 0)) {
         return;
     }
     auto* e = record().add<CopyEntry>(Kind::Copy);
@@ -1215,8 +1215,28 @@ static void silhouetteEntry(unsigned number) {
         e->number = std::uint8_t(number);
     }
 }
+bool lowerScreen(std::uint32_t rgba) {
+    Record& r = record();
+    if (!gInStep || r.drawsLower || !device::lowerBuffers()) {
+        return false;
+    }
+    ++gEyes;
+    gQuadEntry = nullptr;
+    r.drawsLower = true;
+    r.lowerClear = rgba;
+    r.select(true);
+    return true;
+}
+void upperScreen() {
+    ++gEyes;
+    gQuadEntry = nullptr;
+    record().select(false);
+}
+const std::uint16_t* lowerPicture() {
+    return device::lowerPixels();
+}
 void silhouette(unsigned number) {
-    if (number >= kSilhouettes) {
+    if (number >= kSilhouettes || !gFixed.silhouettes) {
         return;
     }
     static constexpr native::Look look =
