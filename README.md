@@ -200,15 +200,6 @@ The book shows how the 3DS draws a picture. It breaks down real frames from two 
 
 **[Download the PDF](https://github.com/EstebanPdN/CitroGX/releases/download/v1.0/CitroGX-Engine-1.0.pdf)** or [read it online](docs/book/README.md).
 
-## Limits
-
-- The target is the New Nintendo 3DS. We tested the four examples in Azahar. We have yet to test them on a physical console.
-- The engine draws one view of 400 by 240 pixels on the top screen. The program controls the bottom screen.
-- A pass has three textures and six combiner stages. A group of triangles can use 20 matrices.
-- Three records and four command buffers use 7 MiB of linear memory. Bloom and occlusion use 320 KiB of VRAM.
-- One thread records. Keep the data of a draw until the GPU completes the step.
-- The renderer does not check the offsets and the index ranges of a model. Check them in the converter.
-
 ## Repository
 
 | Folder | Content |
