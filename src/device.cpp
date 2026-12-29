@@ -675,7 +675,7 @@ bool validFrame(const Load* loads, unsigned loadCount, const Part* parts, unsign
 } // namespace
 
 void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part* parts, unsigned count,
-            unsigned firstQuestion, unsigned questions, float buildMs, bool intermediate) {
+            unsigned firstQuestion, unsigned questions, float buildMs, bool intermediate, bool shows) {
     LightLock_Lock(&gLock);
     if (!gActive || gStalled) {
         LightLock_Unlock(&gLock);
@@ -712,10 +712,12 @@ void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part*
         gJobs[(gHead - 1) % std::size(gJobs)].audit = parts[i].audit;
         addCopy(picture, parts[i]);
     }
-    addTransfer(picture);
-    Job& transfer = gJobs[(gHead - 1) % std::size(gJobs)];
-    transfer.buildMs = buildMs;
-    transfer.intermediate = intermediate;
+    if (shows) {
+        addTransfer(picture);
+        Job& transfer = gJobs[(gHead - 1) % std::size(gJobs)];
+        transfer.buildMs = buildMs;
+        transfer.intermediate = intermediate;
+    }
     kick();
     LightLock_Unlock(&gLock);
 }

@@ -10,7 +10,13 @@ namespace citrogx::n64 {
 // Start the engine with the vertex programs for N64 models. mesh(), copies(), silhouette() and
 // copyPicture() with Copy::Sharp or Copy::Depth are not available. Their memory is free for images.
 // batch() and quads() draw surfaces without light.
-bool start(void (*report)(const char* line) = nullptr);
+// The engine keeps three steps and four command lists. A small game can make them smaller. Compare
+// Numbers::words, recordBytes and vertexBytes with these sizes, and examine Numbers::lost.
+struct Room {
+    std::size_t stepBytes = 1536 * 1024; // Records and vertices of one step.
+    std::size_t listWords = 160 * 1024;  // Commands of one picture.
+};
+bool start(void (*report)(const char* line) = nullptr, const Room& room = {});
 
 // A pack with its tables. A game can have one, or one for each level that it loads.
 struct Bank {

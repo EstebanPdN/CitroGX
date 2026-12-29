@@ -318,7 +318,7 @@ void flush(const void*, std::size_t) {
 } // The model reads the memory of the program.
 
 void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part* parts, unsigned count,
-            unsigned firstQuestion, unsigned questions, float, bool intermediate) {
+            unsigned firstQuestion, unsigned questions, float, bool intermediate, bool shows) {
     if (!gActive || gStalled) {
         return;
     }
@@ -346,7 +346,9 @@ void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part*
         copyAfter(parts[i]);
     }
     answerAll(firstQuestion, questions);
-    present(picture, intermediate);
+    if (shows) {
+        present(picture, intermediate);
+    }
     {
         const std::lock_guard hold(gLock);
         gListsDone = picture + 1;

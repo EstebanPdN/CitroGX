@@ -498,6 +498,10 @@ Count Painter::paint(const Record& record, bool halfway, bool first, Words& out)
             count_.overflow = true;
         } else {
             endList(device::After::Lower);
+            if (record.keepsUpper) {
+                count_.words = unsigned(out.size());
+                return count_;
+            }
             clear(record.clear);
             view_ = half_ = back_ = kUnit;
             moving_ = false;

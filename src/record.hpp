@@ -115,7 +115,7 @@ public:
         lower = nullptr;
         otherLast_ = &lower;
         lowerClear = 0;
-        drawsLower = isLower_ = false;
+        drawsLower = keepsUpper = isLower_ = false;
     }
     // Records grow from the low end, vertices for the GPU from the high end.
     void* bytes(std::size_t size) {
@@ -178,7 +178,7 @@ public:
     std::uint32_t clear{};
     Entry* lower{}; // The entries of the lower screen.
     std::uint32_t lowerClear{};
-    bool drawsLower{};
+    bool drawsLower{}, keepsUpper{};
     unsigned lost{};
     unsigned firstPicture{}, pictures{};
     unsigned firstQuestion{}, questions{}; // About the depth of the finished picture

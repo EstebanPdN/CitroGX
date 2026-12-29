@@ -150,7 +150,8 @@ bool stopped(); // True after the device detects a GPU stall.
 // Request zero to two pictures. Zero skips drawing. A pair starts with an intermediate picture.
 // Wait for step storage. If stopped() is true, do not record or submit.
 void beginStep(unsigned pictures = 2);
-void endStep(); // Submit the current step to the worker.
+void endStep();  // Submit the current step to the worker.
+void dropStep(); // End the current step without a picture. The LCDs keep theirs.
 void finish();  // Wait for submitted lists to finish or stall. Check stopped() before reuse.
 
 // Register immutable linear memory for VRAM caching after the CPU cache flush.
@@ -290,6 +291,9 @@ void emptyPicture(const std::uint8_t (&rgba)[4]);
 // Return false if there is no memory for its buffers. The upper screen then stays selected.
 bool lowerScreen(std::uint32_t rgba = 0x000000FF);
 void upperScreen();
+// Call this in a step that changes only the lower screen. The upper LCD keeps its picture. The renderer
+// ignores the draws to the upper screen.
+void keepUpper();
 // The last complete picture: 320 columns of 240 RGB565 pixels each, from bottom to top. Can be null.
 const std::uint16_t* lowerPicture();
 

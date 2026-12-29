@@ -25,7 +25,7 @@ namespace {
 
 // Keep the current record, the worker record and its previous pose.
 constexpr unsigned kSteps = 3, kLists = 4;
-constexpr std::size_t kStepBytes = 1536 * 1024, kListWords = 160 * 1024;
+std::size_t gStepBytes, gListWords; // The room of one step and of one list.
 constexpr double kTicksPerMs = 268111.856;
 
 // Keep camera values for interpolation.
@@ -287,8 +287,8 @@ void work(void*) {
             if (device::stalled()) {
                 break;
             }
-            u32* memory = gListMemory + picture % kLists * kListWords;
-            Words words(memory, memory + kListWords);
+            u32* memory = gListMemory + picture % kLists * gListWords;
+            Words words(memory, memory + gListWords);
             const u64 start = svcGetSystemTick();
             const bool slowly = gCostPictures;
             if (slowly) {
@@ -322,7 +322,7 @@ void work(void*) {
                 gCostPictures = gCostPictures - 1;
             } else {
                 device::submit(picture, gVideo->loads(), gVideo->loadCount(), gCount.part, gCount.parts,
-                               r.firstQuestion, last ? r.questions : 0, buildMs, !last);
+                               r.firstQuestion, last ? r.questions : 0, buildMs, !last, !r.keepsUpper);
             }
         }
         gBuilt = n + 1;
@@ -408,15 +408,18 @@ Record& openRecord() {
     return record();
 }
 
-static bool startWith(void (*report)(const char*), bool post, bool n64) {
-    if (gThread || device::stalled()) {
+static bool startWith(void (*report)(const char*), bool post, bool n64, const n64::Room& room = {}) {
+    // A list needs the vertex programs, the state and a clear before its first draw.
+    if (gThread || device::stalled() || room.stepBytes < 64 * 1024 || room.listWords < 16 * 1024) {
         return false;
     }
+    gStepBytes = (room.stepBytes + 127) & ~std::size_t(127);
+    gListWords = (room.listWords + 31) & ~std::size_t(31);
     if (!device::start(report, post, !n64)) {
         return false;
     }
-    gStepMemory = device::linear(kSteps * kStepBytes, 128);
-    gListMemory = static_cast<u32*>(device::linear(kLists * kListWords * 4, 128));
+    gStepMemory = device::linear(kSteps * gStepBytes, 128);
+    gListMemory = static_cast<u32*>(device::linear(kLists * gListWords * 4, 128));
     if (!gStepMemory || !gListMemory || !makeFixed(n64)) {
         releaseResources();
         return false;
@@ -431,7 +434,7 @@ static bool startWith(void (*report)(const char*), bool post, bool n64) {
     viewportWidth = viewportHeight = 0;
     picturesForStep(30);
     for (unsigned i = 0; i < kSteps; ++i) {
-        gRecords[i].place(static_cast<u8*>(gStepMemory) + i * kStepBytes, kStepBytes);
+        gRecords[i].place(static_cast<u8*>(gStepMemory) + i * gStepBytes, gStepBytes);
     }
     for (auto& bank : gViews) {
         for (auto& slot : bank) {
@@ -459,8 +462,8 @@ static bool startWith(void (*report)(const char*), bool post, bool n64) {
 bool start(void (*report)(const char*), bool post) {
     return startWith(report, post, false);
 }
-bool n64::start(void (*report)(const char*)) {
-    return startWith(report, false, true);
+bool n64::start(void (*report)(const char*), const Room& room) {
+    return startWith(report, false, true, room);
 }
 
 bool auditLists() {
@@ -468,7 +471,7 @@ bool auditLists() {
         return false;
     }
     if (!gAuditMemory.load()) {
-        gAuditMemory = static_cast<u32*>(device::linear(kLists * kListWords * 4, 128));
+        gAuditMemory = static_cast<u32*>(device::linear(kLists * gListWords * 4, 128));
     }
     return gAuditMemory.load() != nullptr;
 }
@@ -607,9 +610,23 @@ void endStep() {
         return;
     }
     gInStep = false;
-    gLost += record().lost;
+    Record& r = record();
+    if (r.keepsUpper) { // One picture for the lower screen, or none.
+        r.pictures = r.drawsLower && r.pictures ? 1 : 0;
+        gPictures = r.firstPicture + r.pictures;
+    }
+    gLost += r.lost;
     ++gStep;
     LightSemaphore_Release(&gHanded, 1);
+}
+
+void dropStep() {
+    if (gInStep) {
+        Record& r = record();
+        r.keepsUpper = true;
+        r.drawsLower = false;
+        endStep();
+    }
 }
 
 void finish() {
@@ -1231,6 +1248,11 @@ void upperScreen() {
     ++gEyes;
     gQuadEntry = nullptr;
     record().select(false);
+}
+void keepUpper() {
+    if (gInStep) {
+        record().keepsUpper = true;
+    }
 }
 const std::uint16_t* lowerPicture() {
     return device::lowerPixels();
