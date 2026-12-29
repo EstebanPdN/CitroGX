@@ -74,14 +74,15 @@ typedef struct N64Material {
 } N64Material;
 
 typedef struct N64Part {
-    const N64Material* material;
+    const N64Material* material; /* Null if the program has the vertices of these indices. */
     uint32_t firstIndex;  /* In the 16-bit indices of the pack. */
     uint32_t indexCount;
 } N64Part;
 
 enum N64ListFlag {
     N64_SETS_PRIMITIVE = 1, /* The colors stay in the state after the list. */
-    N64_SETS_ENVIRONMENT = 2
+    N64_SETS_ENVIRONMENT = 2,
+    N64_LOOSE = 4           /* The first part has indices for vertices of the program. */
 };
 /* One display list with all the lists that it called. */
 typedef struct N64List {

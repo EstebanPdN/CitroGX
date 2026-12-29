@@ -98,6 +98,13 @@ const Image* image(std::uint32_t number) {
     return gPack && number < gPack->imageCount ? gImages + number : nullptr;
 }
 
+const std::uint16_t* indices(const N64List& list) {
+    return gPack && list.flags & N64_LOOSE
+               ? reinterpret_cast<const std::uint16_t*>(packBytes() + gPack->indexStart) +
+                     list.parts[0].firstIndex
+               : nullptr;
+}
+
 static const N64State* kept(const N64State& state) {
     static const N64State* last;
     static unsigned lastStep = ~0u;
@@ -356,7 +363,7 @@ void Painter::n64(const N64Entry& e) {
     const u32 indices = base + gPack->indexStart;
     for (unsigned p = 0; p < e.list->partCount; ++p) {
         const N64Part& one = e.list->parts[p];
-        if (!part(*one.material, vertices, indices + 2 * one.firstIndex, one.indexCount)) {
+        if (one.material && !part(*one.material, vertices, indices + 2 * one.firstIndex, one.indexCount)) {
             return;
         }
     }

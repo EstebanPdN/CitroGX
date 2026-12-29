@@ -20,6 +20,9 @@ inline const native::Image* image(const N64Texture& texture) {
     return image(texture.image);
 }
 
+// Return the indices of a list with N64_LOOSE. The program makes the vertices for them.
+const std::uint16_t* indices(const N64List& list);
+
 // Record one list. The renderer copies the state and borrows the list and the pose.
 void draw(const N64List& list, const Pose* pose, const N64State& state);
 // Record vertices that the game made in this step. Use vertices<N64Vertex>() for them.
