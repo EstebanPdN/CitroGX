@@ -118,7 +118,10 @@ typedef struct N64Tables {
 
 /* One texture that the program uses by name. */
 typedef struct N64Texture {
-    uint32_t image;
+    uint16_t image;
+    uint16_t left, top;     /* Its place in the image, in texels. Small textures share an image. */
+    uint16_t width, height;
+    uint16_t reserved;
 } N64Texture;
 
 /* A vertex has 16 bytes, as on the N64. */

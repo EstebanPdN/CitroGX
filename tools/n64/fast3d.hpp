@@ -111,9 +111,14 @@ public:
         std::string name;
         unsigned number;
     };
+    struct Texture {
+        std::string name;
+        unsigned number;
+        unsigned left, top, width, height; // In texels of the image.
+    };
     // Write the GPU data and the tables for the program.
     bool write(const std::string& pack, const std::string& tables, const std::vector<Name>& lists,
-               const std::vector<Name>& textures, const std::vector<Name>& materials) const;
+               const std::vector<Texture>& textures, const std::vector<Name>& materials) const;
     void report(std::FILE* to) const;
     unsigned warnings() const { return unsigned(warnings_.size()); }
 

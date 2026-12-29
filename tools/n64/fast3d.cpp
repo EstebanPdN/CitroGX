@@ -990,7 +990,7 @@ unsigned Converter::list(Address from, const ListOptions& options) {
 // ---- Output ----
 
 bool Converter::write(const std::string& packPath, const std::string& tablesPath,
-                      const std::vector<Name>& names, const std::vector<Name>& textures,
+                      const std::vector<Name>& names, const std::vector<Texture>& textures,
                       const std::vector<Name>& looks) const {
     N64Pack pack{};
     static_assert(sizeof pack == 128);
@@ -1107,8 +1107,9 @@ bool Converter::write(const std::string& packPath, const std::string& tablesPath
         t << "const N64Material " << n.name << " = ";
         material(materials_[n.number]), t << ";\n";
     }
-    for (const Name& n : textures) {
-        t << "const N64Texture " << n.name << "[1] = {{" << n.number << "}};\n";
+    for (const Texture& n : textures) {
+        t << "const N64Texture " << n.name << "[1] = {{" << n.number << ',' << n.left << ',' << n.top << ',' << n.width << ',' << n.height
+          << ",0}};\n";
     }
     return bool(file) && bool(t);
 }
