@@ -371,7 +371,7 @@ void Painter::n64Material(const n64::Bank& bank, const N64Material& m, const N64
         }
     }
 
-    u32 flags = m.flags & (N64_LIT | N64_REFLECT | N64_FOGGED);
+    u32 flags = m.flags & (N64_LIT | N64_REFLECT | N64_FOGGED) & (s.unlit ? ~u32(N64_LIT) : ~0u);
     if (flags & (N64_LIT | N64_REFLECT)) {
         flags |= 8;
     }
@@ -463,7 +463,7 @@ void Painter::n64(const N64Entry& e) {
             return false;
         }
         n64Material(*e.bank, material, *e.state, e.image);
-        n64Vertices(vertices, material.flags & (N64_LIT | N64_REFLECT));
+        n64Vertices(vertices, material.flags & (e.state->unlit ? N64_REFLECT : N64_LIT | N64_REFLECT));
         if (!ready) {
             palette(m, count);
             ready = true;

@@ -180,7 +180,7 @@ typedef struct N64State {
     uint8_t mode;      /* For the materials with N64_BY_LAYER. */
     uint8_t mirrored;  /* The matrix turns the triangles over. */
     uint8_t picture;   /* Materials with N64_PICTURE show the picture, not their image. */
-    uint8_t reserved;
+    uint8_t unlit;     /* Lit materials show the bytes of the normals as colors. */
 } N64State;
 
 #ifdef __cplusplus
