@@ -170,6 +170,11 @@ void Painter::surface(const Surface& s, const float* step, bool byHand) {
     if (last_ == &s && plain_ == simple && lastStep_[0] == step[0] && lastStep_[1] == step[1]) {
         return;
     }
+    n64Material_ = nullptr;
+    if (combiner_ != ~0u) { // The N64 stage changed the combiner behind the cache.
+        combiner_ = ~0u;
+        buffer_ = kUnknown;
+    }
     last_ = &s;
     plain_ = simple;
     lastStep_[0] = step[0], lastStep_[1] = step[1];
@@ -189,6 +194,7 @@ void Painter::surface(const Surface& s, const float* step, bool byHand) {
 
 void Painter::pixels(const Surface& s) {
     const PixelState& p = s.pixel;
+    depthBias(0);
     const u32 access = cellX_ < 0 ? accessOf(s) : 0x00000F0F; // Silhouettes have no depth buffer.
     if (access != access_) {
         access_ = access;

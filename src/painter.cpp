@@ -67,6 +67,9 @@ void Painter::start(u32 rgba) {
         std::fill(std::begin(u), std::end(u), kUnknown);
     }
     units_ = bools_ = buffer_ = format_ = entry_ = kUnknown;
+    combiner_ = ~0u;
+    n64Material_ = nullptr;
+    bias_ = 0;
     motion_ = 1; // Force the initial upload.
     motion(0);
     empty(rgba);
@@ -161,6 +164,7 @@ void Painter::empty(u32 rgba) {
     // Keep the quad inside the clip volume, and let the depth map write 0.
     static constexpr u32 far[2]{};
     w_->run(reg::DepthMapScale, far, 2);
+    bias_ = 0; // The fill must not send a depth map.
     fill(s);
     w_->run(reg::DepthMapScale, kDepthMap, 2);
 }
@@ -511,6 +515,9 @@ Count Painter::paint(const Record& record, bool halfway, bool first, Words& out)
             break;
         case Kind::Mist:
             mist(*static_cast<const BatchEntry*>(e));
+            break;
+        case Kind::N64:
+            n64(*static_cast<const N64Entry*>(e));
             break;
         case Kind::Post:
             post(static_cast<const PostEntry*>(e)->settings);

@@ -208,16 +208,28 @@ def generate(shader, output):
     Path(output).write_text("\n".join(lines) + "\n")
 
 
+def check(shader):
+    """The programs for N64 models have no compact paths. Check their control flow and outputs."""
+    code, descs, programs = pica.load(shader)
+    if len(code) > CAPACITY:
+        raise ValueError(f"vertex program uses {len(code)} words, exceeds {CAPACITY} instructions")
+    for program in programs:
+        explorer = pica.Explorer(code, descs, program)
+        explorer.run()
+        if explorer.findings:
+            raise ValueError(sorted(explorer.findings))
+
+
 def pack(directory):
-    shader = directory / "programs.shbin"
-    generate(shader, directory / "scene_paths.inc")
-    data = shader.read_bytes()
-    lines = ["alignas(4) extern const unsigned char citrogxVertexPrograms[] = {"]
-    for start in range(0, len(data), 16):
-        lines.append("    " + ", ".join(map(str, data[start : start + 16])) + ",")
-    lines.extend(
-        ["};", "extern const unsigned int citrogxVertexPrograms_size = sizeof(citrogxVertexPrograms);"]
-    )
+    generate(directory / "programs.shbin", directory / "scene_paths.inc")
+    check(directory / "n64.shbin")
+    lines = []
+    for name, file in (("citrogxVertexPrograms", "programs.shbin"), ("citrogxN64Programs", "n64.shbin")):
+        data = (directory / file).read_bytes()
+        lines.append(f"alignas(4) extern const unsigned char {name}[] = {{")
+        for start in range(0, len(data), 16):
+            lines.append("    " + ", ".join(map(str, data[start : start + 16])) + ",")
+        lines.extend(["};", f"extern const unsigned int {name}_size = sizeof({name});"])
     (directory / "programs.cpp").write_text("\n".join(lines) + "\n")
 
 

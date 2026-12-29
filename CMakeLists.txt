@@ -33,13 +33,15 @@ find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
 set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 add_custom_command(
     OUTPUT "${shader_dir}/programs.cpp" "${shader_dir}/scene_paths.inc"
-    BYPRODUCTS "${shader_dir}/programs.shbin"
+    BYPRODUCTS "${shader_dir}/programs.shbin" "${shader_dir}/n64.shbin"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${shader_dir}"
     COMMAND "${CTR_PICASSO_EXE}" -o "${shader_dir}/programs.shbin"
             src/shaders/scene.v.pica src/shaders/hand.v.pica
+    COMMAND "${CTR_PICASSO_EXE}" -o "${shader_dir}/n64.shbin"
+            src/shaders/n64.v.pica src/shaders/hand.v.pica
     COMMAND "${Python3_EXECUTABLE}" -IB tools/scene_paths.py "${shader_dir}"
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    DEPENDS src/shaders/scene.v.pica src/shaders/hand.v.pica
+    DEPENDS src/shaders/scene.v.pica src/shaders/hand.v.pica src/shaders/n64.v.pica
             tools/scene_paths.py tools/pica_shader_paths.py
     COMMENT "Check and pack the PICA200 vertex programs"
     VERBATIM
@@ -50,6 +52,7 @@ add_library(citrogx STATIC
     src/device.cpp
     src/geometry.cpp
     src/material.cpp
+    src/n64.cpp
     src/painter.cpp
     src/post.cpp
     src/program_words.c

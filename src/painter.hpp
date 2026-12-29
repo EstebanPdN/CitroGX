@@ -130,6 +130,13 @@ private:
     void vertices(u32 at, u32 flags, unsigned stride); // Use a physical address.
     void constants(u32 slots);
     void motion(float part);
+
+    // Native N64 models. See n64.cpp.
+    void n64(const N64Entry& e);
+    void n64Material(const N64Material& m, const N64State& s);
+    void n64Image(const N64Material& m);
+    void n64Vertices(u32 at, bool lit);
+    void depthBias(float bias);
     Matrix inWorld(const Pose& pose, unsigned number) const;
     const Matrix* inFront(const Pose& pose, unsigned number, Matrix& spare, bool& uneven);
     void planesOf(const Matrix& pose, Planes& planes) const;
@@ -206,6 +213,15 @@ private:
     u32 alphaTest_{}, operation_{}, blend_{}, logic_{}, depth_{}, cull_{}, marks_{}, markOperation_{};
     u32 access_{};
     float motion_{};
+    float bias_{};
+
+    // The N64 stage writes complete combiners. The other surfaces then send all their stages again.
+    const N64Material* n64Material_{};
+    const N64State* n64State_{};
+    u32 combiner_{~0u};
+    u32 constants_[6]{};
+    unsigned constantMask_{};
+    u32 n64Place_{};
 };
 
 } // namespace citrogx

@@ -2,6 +2,7 @@
 #ifndef CITROGX_RECORD_HPP
 #define CITROGX_RECORD_HPP
 
+#include "citrogx/n64.hpp"
 #include "citrogx/post.hpp"
 #include "citrogx/render.hpp"
 
@@ -19,7 +20,8 @@ enum class Kind : std::uint8_t {
     Silhouette,
     Mist,
     Post,
-    Clear
+    Clear,
+    N64
 };
 
 struct Entry {
@@ -79,6 +81,16 @@ struct PostEntry : Entry {
 };
 struct ClearEntry : Entry { // Color, far depth and no marks, for the whole screen.
     std::uint32_t rgba;
+};
+
+struct N64Entry : Entry { // A list of the pack, or one material with vertices of the game.
+    const N64State* state;
+    const Pose* pose;
+    const N64List* list;
+    const N64Material* material;
+    const N64Vertex* vertices;
+    const std::uint16_t* indices;
+    std::uint32_t count;
 };
 
 class Record {

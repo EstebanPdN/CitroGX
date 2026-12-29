@@ -17,6 +17,8 @@
 
 extern const unsigned char citrogxVertexPrograms[];
 extern const unsigned int citrogxVertexPrograms_size;
+extern const unsigned char citrogxN64Programs[];
+extern const unsigned int citrogxN64Programs_size;
 
 namespace citrogx {
 namespace {
@@ -124,7 +126,7 @@ void makeTargetQuads(Vertex* corner) {
 }
 
 // Build the shared images, the quad indices and the vertex programs.
-bool makeFixed() {
+bool makeFixed(bool n64) {
     constexpr unsigned kImages = 7 + device::kCopies + device::kGlows;
     constexpr std::size_t kRecords = 512, kRamp = 256 * 8 * 2, kWhite = 8 * 8 * 2,
                           kIndices = kQuads * 6 * 2;
@@ -199,11 +201,13 @@ bool makeFixed() {
     constexpr unsigned kRoom = 2048;
     std::vector<u32> spare(kRoom);
     gFixed.program.resize(kRoom);
-    const unsigned words = citrogxProgramWords(citrogxVertexPrograms, citrogxVertexPrograms_size, 0,
-                                               gFixed.program.data(), kRoom, &gFixed.entry[0]);
+    const void* file = n64 ? citrogxN64Programs : citrogxVertexPrograms;
+    const unsigned fileSize = n64 ? citrogxN64Programs_size : citrogxVertexPrograms_size;
+    const unsigned words =
+        citrogxProgramWords(file, fileSize, 0, !n64, gFixed.program.data(), kRoom, &gFixed.entry[0]);
     gFixed.program.resize(words);
-    return words && citrogxProgramWords(citrogxVertexPrograms, citrogxVertexPrograms_size, 1,
-                                        spare.data(), kRoom, &gFixed.entry[1]);
+    return words &&
+           citrogxProgramWords(file, fileSize, 1, !n64, spare.data(), kRoom, &gFixed.entry[1]);
 }
 
 void (*gCostLine)(const char*);
@@ -400,7 +404,11 @@ static u64 gWaitTicks;
 static ProjectionCheck gProjection;
 static float viewportWidth, viewportHeight;
 
-bool start(void (*report)(const char*), bool post) {
+Record& openRecord() {
+    return record();
+}
+
+static bool startWith(void (*report)(const char*), bool post, bool n64) {
     if (gThread || device::stalled()) {
         return false;
     }
@@ -409,7 +417,7 @@ bool start(void (*report)(const char*), bool post) {
     }
     gStepMemory = device::linear(kSteps * kStepBytes, 128);
     gListMemory = static_cast<u32*>(device::linear(kLists * kListWords * 4, 128));
-    if (!gStepMemory || !gListMemory || !makeFixed()) {
+    if (!gStepMemory || !gListMemory || !makeFixed(n64)) {
         releaseResources();
         return false;
     }
@@ -446,6 +454,13 @@ bool start(void (*report)(const char*), bool post) {
     }
     aptHook(&gHook, onSystem, nullptr);
     return true;
+}
+
+bool start(void (*report)(const char*), bool post) {
+    return startWith(report, post, false);
+}
+bool n64::start(void (*report)(const char*)) {
+    return startWith(report, false, true);
 }
 
 bool auditLists() {

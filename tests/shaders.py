@@ -109,14 +109,17 @@ class ShaderPacking(unittest.TestCase):
         self.shader = self.directory / "programs.shbin"
         self.paths = self.directory / "scene_paths.inc"
         self.source = self.directory / "programs.cpp"
+        # The second file has the programs for N64 models. They have no compact paths.
+        self.models = shader_binary(SCENE, [mov(0, 0), END])
+        (self.directory / "n64.shbin").write_bytes(self.models)
 
     def test_pack_preserves_binary_and_selects_each_scene_path(self):
         batch = [mov(0, 0), END]
         data = shader_binary(SCENE, batch)
         self.shader.write_bytes(data)
         scene.pack(self.directory)
-        initializer = self.source.read_text().split("{", 1)[1].split("}", 1)[0]
-        self.assertEqual(bytes(map(int, re.findall(r"\d+", initializer))), data)
+        files = [part.split("}", 1)[0] for part in self.source.read_text().split("{")[1:]]
+        self.assertEqual([bytes(map(int, re.findall(r"\d+", f))) for f in files], [data, self.models])
         paths = self.paths.read_text()
         cases = {
             int(key, 16): int(entry)
