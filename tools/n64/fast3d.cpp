@@ -1,4 +1,5 @@
 #include "fast3d.hpp"
+#include "citrogx/n64_combiner.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -235,25 +236,11 @@ unsigned Converter::combinerOf(const State& s, bool grey, bool fogged, const Lis
         warn(out, "the combiner needs more than six stages");
         stages.resize(6);
     }
-    N64Combiner c{};
-    constexpr unsigned place[6]{0x0C0, 0x0C8, 0x0D0, 0x0D8, 0x0F0, 0x0F8};
-    const auto put = [&](u32 word) { c.words[c.count++] = word; };
-    for (unsigned i = 0; i < 6; ++i) {
-        const bool used = i < stages.size();
-        const Stage stage = used ? stages[i] : Stage{0x000F000F, 0, 0, 0, 0};
-        put(stage.source);
-        put(0x80000000u | 4u << 20 | 15u << 16 | place[i]);
-        put(stage.operand);
-        put(stage.function);
-        put(0);
-        put(0); // Scale
-        if (used) {
-            c.color[i] = stage.color, c.alpha[i] = stage.alpha;
-        }
+    std::vector<citrogx::n64::CombinerStage> words;
+    for (const Stage& stage : stages) {
+        words.push_back({stage.source, stage.operand, stage.function, 0, 0, u8(stage.color), u8(stage.alpha)});
     }
-    put(0), put(7u << 16 | 0x0E0);  // The buffer does not change.
-    put(0), put(15u << 16 | 0x0FD);
-    c.stages = u8(stages.size());
+    const N64Combiner c = citrogx::n64::combiner(words.data(), unsigned(words.size()));
     const auto [at, fresh] = combinerNumbers_.try_emplace(keyOf(c), unsigned(combiners_.size()));
     if (fresh) {
         combiners_.push_back(c);
@@ -1065,12 +1052,12 @@ bool Converter::write(const std::string& packPath, const std::string& tablesPath
         bytes(c.color, 6), t << ',', bytes(c.alpha, 6);
         t << ",{0,0}},\n";
     }
-    t << "};\nconst N64Tables n64Tables = {" << key << "u, combiners, " << combiners_.size() << "};\n\n";
+    t << "};\nconst N64Tables n64Tables = {" << key << "u, combiners, " << combiners_.size() << ", 0, 0};\n\n";
     const auto material = [&](const N64Material& m) {
         t << '{' << m.image << ',' << unsigned(m.combiner) << ',' << unsigned(m.mode) << ','
-          << unsigned(m.flags) << ',' << unsigned(m.cull) << ',' << unsigned(m.wrapS) << ','
-          << unsigned(m.wrapT) << ",{" << real(m.uv[0]) << ',' << real(m.uv[1]) << ',' << real(m.uv[2])
-          << ',' << real(m.uv[3]) << "},";
+          << unsigned(m.flags) << ',' << unsigned(m.cull) << ",0," << unsigned(m.wrapS) << ','
+          << unsigned(m.wrapT) << ",{0,0},{" << real(m.uv[0]) << ',' << real(m.uv[1]) << ',' << real(m.uv[2])
+          << ',' << real(m.uv[3]) << "},{0,0},";
         for (const u8* c : {m.primitive, m.environment, m.fog, m.ambient, m.light}) {
             bytes(c, 4), t << ',';
         }
