@@ -66,7 +66,7 @@ enum N64MaterialFlag {
     N64_WORLD_LIGHT = 256,/* The direction to the light is in the space of the world, not of the camera. */
     N64_WORLD_REFLECT = 512, /* The reflection does not turn with the camera. */
     N64_REFLECT_TURNED = 1024, /* The up side of the normal gives s and the right side gives t. */
-    N64_PICTURE = 2048    /* The image is the last citrogx::copyPicture() of Copy::Soft. */
+    N64_PICTURE = 2048    /* A place in the last citrogx::copyPicture() of Copy::Soft. See N64State::picture. */
 };
 enum N64Cull { N64_CULL_NONE, N64_CULL_BACK, N64_CULL_FRONT, N64_CULL_BOTH };
 
@@ -79,7 +79,8 @@ typedef struct N64Material {
     uint8_t cull;
     uint8_t scroll;       /* 1 to N64_SCROLLS: the entry of N64State::scroll that moves the image. */
     uint8_t wrapS, wrapT; /* 0 clamp, 1 repeat, 2 mirror. */
-    uint8_t reserved[2];
+    uint8_t pictureS, pictureT; /* For N64_PICTURE. Low four bits: the place of the image in the picture
+                                 * from the left or the top. High four bits: the number of places. */
     float uv[4];          /* Scale and offset from the vertex to the stored image. */
     float scrollBy[2];    /* Image sizes for each unit of N64State::scroll. */
     uint8_t primitive[4], environment[4], fog[4];
@@ -178,7 +179,8 @@ typedef struct N64State {
     float scroll[N64_SCROLLS][2];  /* Moves the images of the materials with a scroll number. */
     uint8_t mode;      /* For the materials with N64_BY_LAYER. */
     uint8_t mirrored;  /* The matrix turns the triangles over. */
-    uint8_t reserved[2];
+    uint8_t picture;   /* Materials with N64_PICTURE show the picture, not their image. */
+    uint8_t reserved;
 } N64State;
 
 #ifdef __cplusplus

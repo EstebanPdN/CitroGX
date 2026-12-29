@@ -114,7 +114,7 @@ bool open(Bank& bank, const N64Pack* pack) {
     const auto* materials = reinterpret_cast<const N64Material*>(base + pack->materialStart);
     const auto* fileParts = reinterpret_cast<const N64FilePart*>(base + pack->partStart);
     const auto* fileLists = reinterpret_cast<const N64FileList*>(base + pack->listStart);
-    bool good = pack->listCount && pack->combinerCount && pack->combinerCount <= 256 &&
+    bool good = pack->combinerCount && pack->combinerCount <= 256 &&
                 pack->pixelCount < N64_BY_LAYER - N64_MODES;
     for (unsigned i = 0; i < pack->materialCount && good; ++i) {
         const N64Material& m = materials[i];
@@ -132,7 +132,7 @@ bool open(Bank& bank, const N64Pack* pack) {
         good = std::uint64_t(l.firstPart) + l.partCount <= pack->partCount &&
                l.firstVertex <= pack->vertexCount;
     }
-    void* memory = good ? std::malloc(pack->listCount * sizeof(N64List) + pack->partCount * sizeof(N64Part))
+    void* memory = good ? std::malloc(pack->listCount * sizeof(N64List) + pack->partCount * sizeof(N64Part) + 1)
                         : nullptr;
     if (!memory) {
         bank = {};
@@ -316,13 +316,17 @@ void Painter::n64Material(const n64::Bank& bank, const N64Material& m, const N64
         }
     }
     const Image* image = m.image < (bank.pack ? bank.pack->imageCount : 0) ? bank.images + m.image : nullptr;
-    if (m.flags & N64_PICTURE) { // The screen lies on its side, thus t of the copy runs along s.
+    if (m.flags & N64_PICTURE && s.picture) { // The screen lies on its side, thus t of the copy runs along s.
         const Cover& c = covers_[unsigned(Copy::Soft)];
         image = fixed_.copies[unsigned(Copy::Soft)];
+        const float wide = float(std::max(m.pictureS >> 4, 1)), high = float(std::max(m.pictureT >> 4, 1));
         for (unsigned i = 0; i < 4; ++i) {
-            const float across = rows[0][i], down = rows[1][i];
-            rows[0][i] = down * c.u1 + (i == 3 ? c.u0 : 0);
-            rows[1][i] = across * c.v1 + (i == 3 ? c.v0 : 0);
+            const bool last = i == 3;
+            // The t of an image is 1 at its top.
+            const float across = (rows[0][i] + (last ? m.pictureS & 15 : 0)) / wide;
+            const float down = ((last ? 1 + (m.pictureT & 15) : 0) - rows[1][i]) / high;
+            rows[0][i] = down * c.u1 + (last ? c.u0 : 0);
+            rows[1][i] = across * c.v1 + (last ? c.v0 : 0);
         }
     }
     n64Image(m, own ? own : image);
