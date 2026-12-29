@@ -1054,15 +1054,17 @@ bool Converter::write(const std::string& packPath, const std::string& tablesPath
     }
     t << "};\nconst N64Tables n64Tables = {" << key << "u, combiners, " << combiners_.size() << ", 0, 0};\n\n";
     const auto material = [&](const N64Material& m) {
-        t << '{' << m.image << ',' << unsigned(m.combiner) << ',' << unsigned(m.mode) << ','
-          << unsigned(m.flags) << ',' << unsigned(m.cull) << ",0," << unsigned(m.wrapS) << ','
-          << unsigned(m.wrapT) << ",{0,0},{" << real(m.uv[0]) << ',' << real(m.uv[1]) << ',' << real(m.uv[2])
-          << ',' << real(m.uv[3]) << "},{0,0},";
-        for (const u8* c : {m.primitive, m.environment, m.fog, m.ambient, m.light}) {
-            bytes(c, 4), t << ',';
-        }
-        t << '{' << int(m.direction[0]) << ',' << int(m.direction[1]) << ',' << int(m.direction[2])
-          << ",0}," << real(m.fogScale) << ',' << real(m.fogStart) << '}';
+        t << "{.image=" << m.image << ",.combiner=" << unsigned(m.combiner) << ",.mode=" << unsigned(m.mode)
+          << ",.flags=" << unsigned(m.flags) << ",.cull=" << unsigned(m.cull) << ",.wrapS=" << unsigned(m.wrapS)
+          << ",.wrapT=" << unsigned(m.wrapT) << ",.uv={" << real(m.uv[0]) << ',' << real(m.uv[1]) << ','
+          << real(m.uv[2]) << ',' << real(m.uv[3]) << "},.primitive=";
+        bytes(m.primitive, 4), t << ",.environment=";
+        bytes(m.environment, 4), t << ",.fog=";
+        bytes(m.fog, 4), t << ",.ambient=";
+        bytes(m.ambient, 4), t << ",.light=";
+        bytes(m.light, 4), t << ",.direction={";
+        t << int(m.direction[0]) << ',' << int(m.direction[1]) << ',' << int(m.direction[2])
+          << "},.fogScale=" << real(m.fogScale) << ",.fogStart=" << real(m.fogStart) << '}';
     };
     t << "static const N64Material materials[] = {\n";
     for (const N64Material& m : materials_) {
