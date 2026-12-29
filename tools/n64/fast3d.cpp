@@ -923,6 +923,13 @@ Converter::State Converter::start(const ListOptions& options) {
     s.geometry = options.geometry;
     s.combineHigh = 0xFFFFFF, s.combineLow = 0xFFFE793C; // The shade.
     s.modeHigh = 2u << 12;                               // Linear filter, one cycle.
+    if (options.before) {
+        List other{};
+        other.from = options.before;
+        std::map<std::array<u8, 16>, u16> known;
+        run(options.before, s, other, known, {.geometry = options.geometry}, 0);
+        s.ownPrimitive = s.ownEnvironment = false; // The program keeps these colors in its state.
+    }
     return s;
 }
 
@@ -939,7 +946,8 @@ unsigned Converter::material(Address from, const ListOptions& options) {
 }
 
 unsigned Converter::list(Address from, const ListOptions& options) {
-    const auto [at, fresh] = listNumbers_.try_emplace({from, options.anyOrder}, unsigned(lists_.size()));
+    const auto [at, fresh] = listNumbers_.try_emplace({from, options.anyOrder, options.before},
+                                                          unsigned(lists_.size()));
     if (!fresh) {
         return at->second;
     }

@@ -75,6 +75,9 @@ struct ListOptions {
     // triangles does not change the picture, thus triangles with the same state become one part.
     bool anyOrder{};
     u32 geometry{}; // Geometry mode of the caller, in the bits of Geometry below.
+    // The list that the game always draws before this one, or zero. Some models set a light or a
+    // texture in one list and use it in the next ones.
+    Address before{};
 };
 
 // Geometry modes, independent of the microcode.
@@ -194,13 +197,13 @@ private:
     bool samplerOf(const State& s, unsigned tile, const Corner& corner, const List& out, Sampler& to);
     unsigned combinerOf(const State& s, bool grey, bool fogged, const List& out);
     u8 modeOf(const State& s) const;
-    static State start(const ListOptions& options);
+    State start(const ListOptions& options);
     void warn(const List& at, const std::string& text);
 
     const Source& source_;
     Microcode code_;
     std::vector<List> lists_;
-    std::map<std::pair<Address, bool>, unsigned> listNumbers_;
+    std::map<std::tuple<Address, bool, Address>, unsigned> listNumbers_;
     std::vector<N64Material> materials_;
     std::map<std::string, unsigned> materialNumbers_;
     std::vector<N64Combiner> combiners_;
