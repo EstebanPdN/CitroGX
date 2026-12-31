@@ -55,9 +55,9 @@ These numbers are not the floats of the processor. The GPU uses 24-bit floats in
 
 The six red pairs are the draw commands of the two draws. All other words prepare them. More than half of the list loads the vertex programs, and each picture does this one time. After the clear, the triangle adds 170 words. This figure gives the first rule of the PICA200: a triangle has a low cost, and a change of state has a high cost.
 
-The engine writes all lists through the small class `Words`. The function `one()` writes one register:
+The engine writes all lists through the small class `Words`. The function `one()` writes one register.
 
-```cpp src/words.hpp
+```cpp include/citrogx/commands.hpp
     void one(unsigned r, u32 value, unsigned mask = 15) {
         at_[0] = value;
         at_[1] = commandHead(r, mask, 0, false);
@@ -65,7 +65,47 @@ The engine writes all lists through the small class `Words`. The function `one()
     }
 ```
 
-The function `run()` writes a row of registers with one header.
+The function `run()` writes consecutive registers with one header. The function `repeat()` sends up to 256 values to a single register. Use it for a table whose data register stays at the same address.
+
+## Add a draw to a list
+
+If a port already manages the screen and the GPU queue, include `<citrogx/commands.hpp>` to use the same draw commands as the engine. The following example assumes that the shader, state and vertex buffers are ready. It appends a draw of two triangles to a list.
+
+```cpp
+citrogx::Words out(cursor, end);
+if (!out.indexed(indexAddress - vertexBase, 6)) {
+    return false;
+}
+cursor = out.at();
+```
+
+Both addresses are physical byte addresses. The offset must be even because each index takes two bytes. An indexed draw takes 30 words. A draw without indices takes 22 words. For example, `out.arrays(0, 6, 12)` draws two triangles from vertices 12 through 17.
+
+Use `packedRows(first, count, data)` when the program already stores the floats of each uniform in GPU order, W, Z, Y, X. It can write all 96 rows. It starts a new command after row 64 of the upload. Pass a fourth argument of `-0x30` for the geometry shader. Use `rows()` for up to 64 rows in X, Y, Z, W order.
+
+To change selected bytes, call `write(reg, mask, consecutive, values, count)`. Each of the four mask bits selects one byte. Pass `true` to advance through the registers or `false` to write one register repeatedly. Both `write()` and `repeat()` accept 1 to 256 values. A null pointer supplies zeroes.
+
+The calls `indexed()`, `arrays()`, `write()`, `repeat()` and `packedRows()` check the space for the whole packet. They return `false` and leave the list unchanged if it cannot fit. Call `room()` before using the other writes. Keep four words for `finish()` at the end of a full list. The caller checks the source buffers, flushes the cache and submits the list.
+
+### Example from a Nintendo DS port
+
+A port can prepare native materials before it writes the list. Here is one mapping for a DS game with a W-buffer. Include `<citrogx/ds.hpp>` to calculate the constants and fog table. The port chooses these rules and keeps track of which registers have changed.
+
+- **Texture and brightness.** Combiner 0 multiplies texture and vertex color. For an alpha mask, keep the vertex RGB and sample only the alpha. Combiner 1 mixes RGB toward white or black. Use `citrogx::ds::brightness(level)` for the constant. It limits the level to the range −16 to 16 and puts the strength in the alpha byte.
+- **Fog.** For a perspective view, recover W from the projection at each window depth. Fit the 32 DS densities to the 128 intervals of the PICA fog table. Use `citrogx::ds::fogColor(bgr555)` to expand each five-bit channel to eight bits. This handles color fog. Alpha-only fog needs a separate path.
+- **Faces and depth.** The DS face bits select front faces, back faces or both. Cull the opposite side or turn culling off. Skip polygons with both bits clear. With near depth equal to one, use a greater-than test for the scene and equality for a highlight drawn on the same surface.
+- **Shadow volumes.** Mark visible receivers that must exclude their own shadow in stencil bit 7. Set bit 0 on a volume depth failure with color and depth writes off. Darken where the whole stencil byte equals 1, then clear bit 0. The value 129 keeps a marked surface out of the shadow.
+
+For a projection with clip Z equal to `a*W + b`, the window depth is `p = -Z/W`. The table builder recovers W at 4,097 depths. It fits one line to 33 samples per interval. Neighboring intervals share one sample. Each endpoint stays between 0 and 1. The result approximates the DS curve, particularly where W changes quickly near the far plane.
+
+```cpp
+// densities is a std::array<std::uint8_t, 32> that outlives ramp.
+citrogx::ds::FogRamp ramp{densities, fogOffset, fogShift};
+float table[256], error;
+ramp.lookup(a, b, table, &error);
+```
+
+The first 128 floats give the fraction of surface color at each interval's start. The other 128 give its change across the interval. The optional `error` measures the largest difference at a sample. Omit it to skip that calculation. Keep the table until the projection, offset, shift or densities change.
 
 ## State stays
 

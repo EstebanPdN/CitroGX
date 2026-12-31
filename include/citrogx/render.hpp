@@ -9,6 +9,7 @@
 #include "citrogx/native_format.h"
 #include "citrogx/parameters.hpp"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -93,7 +94,11 @@ struct Movement {
 };
 constexpr float kMostMovement = 1000; // At this magnitude on any axis, movement() returns zero.
 inline Movement movement(float x, float y, float z) {
-    // Convert to fixed point before the range check.
+    // ARM VCVT can convert NaN to zero. Reject the entire vector before
+    // conversion so one invalid axis cannot move the other two.
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) {
+        return {0, 0, 0, 0};
+    }
     constexpr float one = float(native::kMovementOne);
     constexpr unsigned most = unsigned(kMostMovement) * native::kMovementOne - 1;
 #if defined(__arm__)

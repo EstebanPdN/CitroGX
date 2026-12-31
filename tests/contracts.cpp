@@ -1,3 +1,5 @@
+#include <citrogx/commands.hpp>
+#include <citrogx/ds.hpp>
 #include <citrogx/hand.hpp>
 #include <citrogx/native_format.h>
 #include <citrogx/parameters.hpp>
@@ -5,7 +7,6 @@
 
 #include "matrix.hpp"
 #include "record.hpp"
-#include "words.hpp"
 
 #include <algorithm>
 #include <array>
@@ -13,6 +14,10 @@
 #include <cstdio>
 #include <limits>
 #include <type_traits>
+
+#ifdef __3DS__
+#include <3ds.h>
+#endif
 
 namespace {
 namespace gx = citrogx;
@@ -181,6 +186,144 @@ bool registerRunsPadToEvenWords() {
     constexpr gx::u32 expected[]{7, 0x00050123, 10, 0x801f0040, 20, 0, 10, 0x802f0080, 20, 30, 10, 20};
     CHECK(words.size() == 12 && !words.room(1));
     CHECK(std::equal(std::begin(expected), std::end(expected), buffer));
+    return true;
+}
+
+bool dsMaterialConstantsClampAndExpand() {
+    using namespace gx::ds;
+    CHECK(brightness(0) == 0 && brightness(-8) == 0x80000000 && brightness(8) == 0x80ffffff);
+    CHECK(brightness(std::numeric_limits<int>::min()) == 0xff000000);
+    CHECK(brightness(16) == 0xffffffff && brightness(17) == 0xffffffff);
+    CHECK(fogColor(0x1f) == 0xff && fogColor(0x3e0) == 0xff00 && fogColor(0x7c00) == 0xff0000);
+    CHECK(fogColor(0xffff8000u | 16u | (8u << 5) | (4u << 10)) == 0x214284);
+    return true;
+}
+
+bool dsFogInterpolatesShiftedDepth() {
+    std::array<std::uint8_t, 32> entries{};
+    entries[0] = 2;
+    entries[1] = 10;
+    entries[31] = 255;
+    const gx::ds::FogRamp fog{entries, 1, 6};
+    CHECK(fog.density(0) == 2 && fog.density(512 + 8192) == 2);
+    CHECK(fog.density(512 + 12288) == 6 && fog.density(512 + 16384) == 10);
+    CHECK(fog.density(512 + 20480) == 5 && fog.density(0xffffff) == 128);
+    const gx::ds::FogRamp wrapped{entries, 0, 15};
+    CHECK(wrapped.density(1u << 19) == 2);
+    CHECK(gx::ds::wDepth(0, -1, 0.5f) == 8192);
+    CHECK(gx::ds::wDepth(0, -1, 0) == 0xffffff && gx::ds::wDepth(-1, -1, 0.5f) == 0xffffff);
+    return true;
+}
+
+bool dsFogFitsClampedVisibility() {
+    std::array<std::uint8_t, 32> entries{};
+    entries.fill(64);
+    const gx::ds::FogRamp fog{entries, 0, 6};
+    std::array<float, 256> lut{};
+    float error = 1;
+    fog.lookup(0, -1, lut.data(), &error);
+    CHECK(error == 0 && fog.visibility(0, -1, 1) == 0.5f);
+    for (unsigned i = 0; i < 128; ++i) {
+        CHECK(lut[i] == 0.5f && lut[i + 128] == 0);
+    }
+    entries.fill(127);
+    entries[0] = 0;
+    fog.lookup(0, -1, lut.data(), &error);
+    CHECK(lut[0] == 0 && lut[64] == 1 && lut[48] > 0 && lut[48] < 1 && lut[48 + 128] > 0);
+    CHECK(error > 0 && error < 0.03f);
+    for (unsigned i = 0; i < 128; ++i) {
+        CHECK(lut[i] >= 0 && lut[i] <= 1);
+        const float end = lut[i] + lut[i + 128];
+        CHECK(end >= 0 && end <= 1);
+    }
+    const auto expected = lut;
+    lut.fill(-1);
+    fog.lookup(0, -1, lut.data());
+    CHECK(lut == expected);
+    return true;
+}
+
+bool maskedWritesCheckTheRegisterRange() {
+    gx::u32 buffer[8];
+    std::fill_n(buffer, 8, 42);
+    gx::Words words(buffer, buffer + 8);
+    CHECK(!words.write(0x2ff, 1, true, nullptr, 2));
+    CHECK(!words.write(0x40, 16, false, nullptr, 1));
+    CHECK(!words.write(0x40, 15, false, nullptr, 8));
+    CHECK(!words.size() && buffer[0] == 42);
+    CHECK(words.write(0x2fe, 5, true, nullptr, 2));
+    const gx::u32 values[]{11, 22, 33};
+    CHECK(words.write(0x2ff, 8, false, values, 3));
+    constexpr gx::u32 expected[]{0, 0x801502fe, 0, 0, 11, 0x002802ff, 22, 33};
+    CHECK(words.size() == 8 && std::equal(std::begin(expected), std::end(expected), buffer));
+    return true;
+}
+
+bool repeatedWritesKeepTheRegister() {
+    gx::u32 values[256]{10, 20, 30};
+    gx::u32 buffer[262]{};
+    gx::Words words(buffer, buffer + 262);
+    CHECK(!words.repeat(0x300, values, 1));
+    CHECK(!words.repeat(0x40, values, 0) && !words.repeat(0x40, values, 257));
+    CHECK(words.repeat(0x2c1, values, 3));
+    CHECK(buffer[0] == 10 && buffer[1] == 0x002f02c1 && buffer[2] == 20 && buffer[3] == 30);
+    values[255] = 42;
+    CHECK(words.repeat(0x2c1, values, 256));
+    CHECK(buffer[5] == 0x0fff02c1 && buffer[260] == 42 && buffer[261] == 0);
+    CHECK(!words.repeat(0x40, values, 1) && words.size() == 262);
+    return true;
+}
+
+bool packedRowsSplitAtSixtyFour() {
+    gx::u32 rows[96 * 4];
+    for (unsigned i = 0; i < 96 * 4; ++i) {
+        rows[i] = 1 + i;
+    }
+    std::array<gx::u32, 392> buffer{};
+    buffer.fill(42);
+    const auto untouched = buffer;
+    gx::Words shortList(buffer.data(), buffer.data() + 391);
+    CHECK(!shortList.packedRows(0, 96, rows));
+    CHECK(!shortList.packedRows(0, 0, rows) && !shortList.packedRows(0, 1, nullptr));
+    CHECK(!shortList.packedRows(95, 2, rows) && !shortList.packedRows(96, 1, rows));
+    CHECK(!shortList.packedRows(0, 1, rows, -1));
+    CHECK(shortList.size() == 0 && buffer == untouched);
+    gx::Words words(buffer.data(), buffer.data() + buffer.size());
+    CHECK(words.packedRows(0, 96, rows) && words.size() == 392);
+    CHECK(buffer[0] == 0x80000000 && buffer[1] == 0x000f02c0);
+    CHECK(buffer[2] == 1 && buffer[3] == 0x0fff02c1 && buffer[259] == 0);
+    CHECK(std::equal(rows + 1, rows + 256, buffer.begin() + 4));
+    CHECK(buffer[260] == 0x80000040 && buffer[261] == 0x000f02c0);
+    CHECK(buffer[262] == 257 && buffer[263] == 0x07ff02c1 && buffer[391] == 0);
+    CHECK(std::equal(rows + 257, rows + 384, buffer.begin() + 264));
+    gx::Words geometry(buffer.data(), buffer.data() + 8);
+    CHECK(geometry.packedRows(95, 1, rows, -0x30));
+    constexpr gx::u32 expected[]{0x8000005f, 0x000f0290, 1, 0x003f0291, 2, 3, 4, 0};
+    CHECK(std::equal(std::begin(expected), std::end(expected), buffer.begin()));
+    return true;
+}
+
+bool drawsRequireTheWholePacket() {
+    std::array<gx::u32, 52> buffer{};
+    const auto untouched = buffer;
+    gx::Words shortList(buffer.data(), buffer.data() + 29);
+    CHECK(!shortList.indexed(0x100, 3));
+    CHECK(shortList.size() == 0 && buffer == untouched);
+    gx::Words words(buffer.data(), buffer.data() + buffer.size());
+    CHECK(!words.indexed(1, 3) && !words.indexed(0, 2));
+    CHECK(!words.arrays(3, 3) && !words.arrays(0, 0));
+    CHECK(words.indexed(0x100, 6) && words.size() == 30);
+    constexpr gx::u32 expected[]{
+        0x300, 0x0002025e, 1,     0x000f025f, 0x80000100, 0x000f0227, 6, 0x000f0228, 0, 0x000f022a,
+        0x100, 0x00020229, 0x100, 0x00020253, 0,          0x00010245, 1, 0x000f022f, 1, 0x00010245,
+        0,     0x00020229, 0,     0x00020253, 1,          0x000f0231, 0, 0x0008025e, 0, 0x0008025e};
+    CHECK(std::equal(std::begin(expected), std::end(expected), buffer.begin()));
+    CHECK(words.arrays(0x200, 4, 7) && words.size() == 52);
+    CHECK(buffer[30] == 0x200 && buffer[36] == 4 && buffer[38] == 7 && buffer[45] == 0x000f022e);
+    CHECK(!words.arrays(0, 3));
+    gx::Words strip(buffer.data(), buffer.data() + 30);
+    CHECK(strip.indexed(0x80000100, 4, true));
+    CHECK(buffer[0] == 0x100 && buffer[4] == 0x80000100 && !buffer[10] && !buffer[12]);
     return true;
 }
 
@@ -370,6 +513,11 @@ bool pixelStateSeparatesColorAlphaAndDepth() {
 } // namespace
 
 int main() {
+#ifdef __3DS__
+    gfxInitDefault();
+    consoleInit(GFX_TOP, nullptr);
+    std::printf("CitroGX contract checks\n");
+#endif
     unsigned failures = 0;
 #define RUN(test)                                                                                      \
     do {                                                                                               \
@@ -387,6 +535,13 @@ int main() {
     RUN(viewMidpointUsesWorldSpaceEye);
     RUN(movementTruncatesAndRejectsInvalidAxes);
     RUN(registerRunsPadToEvenWords);
+    RUN(dsMaterialConstantsClampAndExpand);
+    RUN(dsFogInterpolatesShiftedDepth);
+    RUN(dsFogFitsClampedVisibility);
+    RUN(maskedWritesCheckTheRegisterRange);
+    RUN(repeatedWritesKeepTheRegister);
+    RUN(packedRowsSplitAtSixtyFour);
+    RUN(drawsRequireTheWholePacket);
     RUN(finalizeAlignsToSixteenBytes);
     RUN(uniformRowsUseWzyxOrder);
     RUN(fullPaletteMatchesContiguousUpload);
@@ -398,5 +553,16 @@ int main() {
     RUN(materialRejectsInvalidIndices);
     RUN(materialStagesSelectTexturesAndFog);
     RUN(pixelStateSeparatesColorAlphaAndDepth);
+#ifdef __3DS__
+    std::printf("%u failures. Press START to exit.\n", failures);
+    while (aptMainLoop()) {
+        hidScanInput();
+        if (hidKeysDown() & KEY_START) {
+            break;
+        }
+        gspWaitForVBlank();
+    }
+    gfxExit();
+#endif
     return failures ? 1 : 0;
 }
