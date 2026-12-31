@@ -36,7 +36,7 @@ jobs:
           cmake --build build-3ds
           test -s build-3ds/libcitrogx.a && test -s build-3ds/hd/libcitrogx_hd.a
           for name in triangle cube materials effects dual_screen canvas gba_native raster snes \
-                      quads snes_train n64 contracts lua50_benchmark doom_native offscreen lighting hd_device throughput throughput_scalar; do
+                      quads snes_train n64 contracts lua50_benchmark doom_native offscreen lighting hd_device ownership throughput throughput_scalar; do
             test -s "build-3ds/$name.3dsx"
           done
       - name: Check the native N64 link

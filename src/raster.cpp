@@ -1,3 +1,4 @@
+#include <citrogx/detail/queue.hpp>
 #include "citrogx/raster.h"
 #include "citrogx/native_format.h"
 #include "citrogx_raster_shbin.h"
@@ -254,7 +255,11 @@ bool blit(const CgxTexture* t, bool argb, int x, int y, int w, int h, float sx, 
 } // namespace
 
 bool cgxInit() {
-    if (g.storage || !loadProgram()) {
+    if (g.storage || !citrogx::detail::acquire(citrogx::detail::Owner::Raster)) {
+        return false;
+    }
+    if (!loadProgram()) {
+        citrogx::detail::release(citrogx::detail::Owner::Raster);
         return false;
     }
     g.storage = static_cast<u32*>(linearMemAlign(kWords * 4, 128));
@@ -286,6 +291,7 @@ void cgxShutdown() {
         linearFree(g.vertices);
     }
     g = {};
+    citrogx::detail::release(citrogx::detail::Owner::Raster);
 }
 
 bool cgxWait(int64_t timeoutNs) {

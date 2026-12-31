@@ -5,6 +5,7 @@
 // job waits for the system's turn on the second core, every 2 ms. Only what the CPU wants to read still parts the list.
 // One job runs at a time and only its own interrupt ends it. The last copy waits while no LCD buffer is free, which is
 // what keeps the pictures at the pace of the screen: everything behind it waits in turn, up to the game.
+#include <citrogx/detail/queue.hpp>
 #include "device.hpp"
 #include "render/input_time.hpp"
 #include "presentation_window.hpp"
@@ -481,8 +482,10 @@ static bool allocate(void (*report)(const char*), bool isNew) {
 }
 
 bool start(void (*report)(const char*), bool enhanced) {
+    if (!citrogx::detail::acquire(citrogx::detail::Owner::HD)) return false;
     if (allocate(report, enhanced)) return true;
     releaseBuffers();
+    citrogx::detail::release(citrogx::detail::Owner::HD);
     return false;
 }
 
@@ -503,7 +506,10 @@ void stop() {
     LightLock_Unlock(&gLock);
     gspSetEventCallback(GSPGPU_EVENT_VBlank0, nullptr, nullptr, false);
     for (const u32 e : kJobEnds) gspSetEventCallback(GSPGPU_Event(e), nullptr, nullptr, false);
-    if (!gStalled) releaseBuffers();
+    if (!gStalled) {
+        releaseBuffers();
+        citrogx::detail::release(citrogx::detail::Owner::HD);
+    }
 }
 
 static void releaseBuffers() {

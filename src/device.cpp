@@ -1,3 +1,4 @@
+#include <citrogx/detail/queue.hpp>
 #include "bottom.hpp"
 #include "citrogx/render.hpp"
 
@@ -469,11 +470,12 @@ bool allocateBuffers(bool effects) {
 } // namespace
 
 bool start(void (*report)(const char*), bool post, bool dual, bool effects) {
-    if (gActive || gStalled) {
+    if (gActive || gStalled || !citrogx::detail::acquire(citrogx::detail::Owner::Scene)) {
         return false;
     }
     if (!allocateBuffers(effects) || (dual && !gBottom.allocate(gShown))) {
         releaseBuffers();
+        citrogx::detail::release(citrogx::detail::Owner::Scene);
         if (report) {
             report("Cannot allocate the GPU buffers.\n");
         }
@@ -540,6 +542,7 @@ void stop() {
     }
     if (!gStalled) {
         releaseBuffers();
+        citrogx::detail::release(citrogx::detail::Owner::Scene);
     }
     if (report && timedOut) {
         report("GPU shutdown timed out. Buffers retained.\n");

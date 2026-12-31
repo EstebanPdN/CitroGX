@@ -1,4 +1,5 @@
 // A single-threaded path for ports that already batch indexed sprites.
+#include <citrogx/detail/queue.hpp>
 #include "citrogx/canvas.h"
 #include "citrogx/native_format.h"
 #include "words.hpp"
@@ -197,7 +198,11 @@ void flushRects() {
 } // namespace
 
 bool cgxCanvasInit(unsigned bytes) {
-    if (c.commands || bytes < 4096 || (bytes & 15) || !shader()) {
+    if (c.commands || bytes < 4096 || (bytes & 15) || !citrogx::detail::acquire(citrogx::detail::Owner::Canvas)) {
+        return false;
+    }
+    if (!shader()) {
+        citrogx::detail::release(citrogx::detail::Owner::Canvas);
         return false;
     }
     c.commands = static_cast<u32*>(linearMemAlign(bytes, 128));
@@ -245,6 +250,7 @@ void cgxCanvasExit() {
         linearFree(c.commands);
     }
     c = {};
+    citrogx::detail::release(citrogx::detail::Owner::Canvas);
 }
 
 bool cgxCanvasBegin(bool sync) {

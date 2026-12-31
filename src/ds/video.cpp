@@ -1,3 +1,4 @@
+#include <citrogx/detail/queue.hpp>
 #include <citrogx/ds/video.hpp>
 #include <citrogx/commands.hpp>
 #include <atomic>
@@ -108,11 +109,12 @@ gxCmdQueue_s* queue() noexcept {
 }
 
 bool start(u32 bytes, Hooks callbacks) noexcept {
-    if (commands || bytes < 64 || (bytes & 15)) {
+    if (commands || bytes < 64 || (bytes & 15) || !citrogx::detail::acquire(citrogx::detail::Owner::DS)) {
         return false;
     }
     commands = static_cast<u32*>(linearMemAlign(bytes, 128));
     if (!commands) {
+        citrogx::detail::release(citrogx::detail::Owner::DS);
         return false;
     }
     hooks = callbacks;
@@ -149,6 +151,7 @@ void fini() noexcept {
     commandWords = 0;
     hooks = {};
     open = false;
+    citrogx::detail::release(citrogx::detail::Owner::DS);
 }
 
 bool begin(bool sync) noexcept {
