@@ -140,6 +140,14 @@ For a 2D port with its own frame loop, [raster.h](include/citrogx/raster.h) acce
 
 [Chapter 3](docs/book/03-command-lists.md) explains how to draw two color planes, apply [RGB5 arithmetic](include/citrogx/rgb5.h) and present the result. The [on-device test](tests/raster.c) builds as `raster.3dsx` in the default 3DS build. Press START to exit.
 
+## SNES source ports
+
+[Native equivalents and integration guide](docs/snes.md) · [Public C and C++ interface](include/citrogx/snes.h) · [Device checks](tests/snes.c)
+
+Use the ARM11 helpers for tile maps, object selection, scanline effects, Mode 7 and eight-voice audio. Use the PICA200 for priority tests, layer composition, RGB5 arithmetic and presentation. The optional build tool converts fixed tile writes to data before packaging. The source port supplies its game logic and local assets.
+
+The default 3DS build produces `snes.3dsx`. It checks nine groups of operations with generated data and needs no game files.
+
 ## Build
 
 1. Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the 3DS tools. Make sure that `DEVKITPRO` gives its folder.

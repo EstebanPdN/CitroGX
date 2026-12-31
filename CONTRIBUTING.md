@@ -28,8 +28,9 @@ python3 -IB tests/examples.py build/tests/host
 | `contracts` | Memory of a step, matrices, texture formats and register words |
 | `shaders` | The paths through the vertex programs, and programs with a fault |
 | `pictures` | Pixels of pictures from the software PICA200 |
+| `snes` | Portable checks for tiles, objects, row effects, windows, affine sampling, transfers, audio and fixed overlays |
 
-GitHub runs all three test groups, the four host examples and the 3DS build on each push and pull request.
+GitHub runs all four test groups, the four host examples and the 3DS build on each push and pull request. It checks that the build produces both device tests. Run `snes.3dsx` and `raster.3dsx` in Azahar for the GPU readbacks. See the [source-port guide](docs/snes.md).
 
 Write a picture test for each fault that a player can see. Remove the correction and check that the test fails. Restore the correction and check that the test passes.
 

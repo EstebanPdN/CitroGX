@@ -189,6 +189,13 @@ on white and black, a white tint and an ordinary blit on gray, and rejection
 of invalid inputs. The lower bar reports the RGB5 comparison. Green means
 success. Red means failure.
 
+### Use the native SNES operations
+
+The [source-port guide](../snes.md) maps tile, object, window, affine and
+color operations to the public C functions. It also describes which work
+belongs on ARM11, on PICA200 and on the build machine. Use `snes.3dsx`
+to check the nine groups of operations with synthetic inputs.
+
 <!-- navigation -->
 
 ---
