@@ -178,3 +178,18 @@ Run `python3 -IB tests/lua50_aot.py` to check input validation and reproducible
 output. On the target, compare script events, results and callback order with
 the original program. Track calls to any interpreter a port keeps for
 compatibility separately from native calls.
+
+## Measure a generated callback on 3DS
+
+Building the 3DS contracts also produces `lua50_benchmark.3dsx`. It runs
+the generated score callback and an equivalent handwritten C++ function
+through the same function-pointer signature. Each path receives the same
+65,536 inputs, alternating the order of the paths. The program warms both
+paths, checks every round's total against 4,227,072 and prints the median
+of seven rounds in system ticks. A failed total invalidates the comparison.
+
+The measurements include input selection and accumulation. They exclude
+the compiler, loading, dynamic Lua tables, memory allocation, rendering
+and display waits. They apply to this small integer adapter only. Keep
+the emulator settings fixed and measure the actual callback distribution
+of a port before drawing conclusions about speed or memory.

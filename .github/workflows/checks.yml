@@ -30,6 +30,6 @@ jobs:
           cmake -S . -B build-3ds -G Ninja -DCITROGX_3DS_CONTRACTS=ON -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/3DS.cmake"
           cmake --build build-3ds
-          for file in libcitrogx.a contracts.3dsx triangle.3dsx cube.3dsx materials.3dsx effects.3dsx; do
+          for file in libcitrogx.a contracts.3dsx lua50_benchmark.3dsx triangle.3dsx cube.3dsx materials.3dsx effects.3dsx; do
             test -s "build-3ds/$file"
           done
