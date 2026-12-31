@@ -5,6 +5,9 @@
 - Add [CitroGX::DS](docs/ds.md) for ARM11 arithmetic and PCM mixing, layers, lighting, projection and PICA200 submission to both screens.
 - Prepare DS models, textures, controls, sequences and PICA vertex uploads at build time. Include synthetic cases for each module.
 
+- Add a [GX source adapter](docs/gx.md) with a per-call migration table, bounded geometry blocks, image conversion, transform helpers and precomputed PICA200 material and raster banks.
+- Compile all 35 [Lua 5.0 instructions](docs/lua50-aot.md) to C++ control flow and port-supplied operations, including captured variables and generic iterators. Add [fixed-capacity callbacks and references](docs/lua50-host.md), an optional source exporter and CMake support for multiple banks.
+- Bind stream zero together with the indexed draw and share [quad indices](docs/book/03-command-lists.md#resident-draws-and-indexed-quads) across batches.
 - Close a complete render list or its borrowed tail with `Words::finishDraws()`. The final packet accounts for the length of the prefix.
 
 - The compiler prepares [draw packets](include/citrogx/packets.hpp), register masks, texture combiners and brightness levels. Indexed and array draws fill only two words after copying the selected packet.

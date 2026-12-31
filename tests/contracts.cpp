@@ -1,4 +1,5 @@
 #include <citrogx/commands.hpp>
+#include <citrogx/draw.hpp>
 #include <citrogx/ds.hpp>
 #include <citrogx/hand.hpp>
 #include <citrogx/native_format.h>
@@ -12,6 +13,14 @@
 #include "ds_lighting.hpp"
 #include "ds_mixer.hpp"
 #include "ds_submission.hpp"
+#include "lua50_contract.hpp"
+#include "lua50_flow.hpp"
+#include "gx_geometry_contract.hpp"
+#include "gx_state_contract.hpp"
+#include "gx_alpha_contract.hpp"
+#include "gx_data_contract.hpp"
+#include "gx_context_contract.hpp"
+#include "lua50_host.hpp"
 #include "matrix.hpp"
 #include "record.hpp"
 
@@ -394,6 +403,43 @@ bool drawsRequireTheWholePacket() {
     return true;
 }
 
+bool residentDrawIsAtomic() {
+    using namespace gx;
+    std::array<u32, 34> a{}, b{};
+    a.fill(0xdeadbeef);
+    b = a;
+    for (unsigned i = 0; i < 32; ++i) {
+        Words w(a.data(), a.data() + i);
+        CHECK(!draw::resident(w, 8, 2, 3) && !w.size() && a == b);
+    }
+    Words empty;
+    CHECK(!draw::resident(empty, 0, 2, 3));
+    Words w(a.data(), a.data() + 32);
+    CHECK(!draw::resident(w, 8, 1, 3) && !draw::resident(w, 8, 0, 2));
+    CHECK(!w.size() && a == b);
+    CHECK(draw::resident<true>(w, 0x440, 0x222, 5) && w.size() == 32);
+    Words reference(b.data(), b.data() + 32);
+    reference.one(reg::VertexBuffer0, 0x440);
+    CHECK(reference.indexed(0x222, 5, true) && a == b);
+    return true;
+}
+
+bool staticQuadsRespectIndexCapacity() {
+    using namespace gx;
+    constexpr auto ix = draw::quadIndices<2>();
+    static_assert(ix == std::array<u16, 12>{0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7});
+    std::array<u32, 64> a{}, b{};
+    Words w(a.data(), a.data() + a.size()), ref(b.data(), b.data() + b.size());
+    CHECK(!draw::quads<2>(w, 0, 0, 0) && !draw::quads<2>(w, 0, 0, 3));
+    CHECK(!draw::quads<2>(w, 0, 0, ~0u) && !w.size() && a == b);
+    CHECK(draw::quads<2>(w, 72, 0x200, 2) && draw::quads<2>(w, 264, 0x200, 1));
+    ref.one(reg::VertexBuffer0, 72);
+    CHECK(ref.indexed(0x200, 12));
+    ref.one(reg::VertexBuffer0, 264);
+    CHECK(ref.indexed(0x200, 6) && a == b);
+    return true;
+}
+
 bool borrowedTailFinishesTheWholeList() {
     for (unsigned prefix : {0u, 2u, 4u, 6u}) {
         std::array<gx::u32, 12> buffer{};
@@ -629,6 +675,18 @@ int main() {
     RUN(repeatedWritesKeepTheRegister);
     RUN(packedRowsSplitAtSixtyFour);
     RUN(drawsRequireTheWholePacket);
+    RUN(residentDrawIsAtomic);
+    RUN(staticQuadsRespectIndexCapacity);
+    RUN(citrogx::test::lua50NativeContract);
+    RUN(citrogx::test::lua50FlowContract);
+    RUN(citrogx::test::gxGeometryContract);
+    RUN(citrogx::test::gxStateContract);
+    RUN(citrogx::test::gxAlphaContract);
+    RUN(citrogx::test::gxTransformContract);
+    RUN(citrogx::test::gxTextureContract);
+    RUN(citrogx::test::gxTilesContract);
+    RUN(citrogx::test::gxContextContract);
+    RUN(citrogx::test::lua50HostContract);
     RUN(borrowedTailFinishesTheWholeList);
     RUN(finalizeAlignsToSixteenBytes);
     RUN(uniformRowsUseWzyxOrder);
