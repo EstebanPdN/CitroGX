@@ -134,6 +134,12 @@ void triangle() {
 
 Call `gx::start()` once. If it returns `true`, call `triangle()` in the main loop. Call `gx::stop()` before you exit. [Chapter 12](docs/book/12-first-triangle.md) gives the purpose of each line.
 
+## Dual-screen raster API
+
+For a 2D port with its own frame loop, [raster.h](include/citrogx/raster.h) accepts packed triangle lists and batches adjacent rectangles. It uses the CitroGX register writer. The application owns the logic, image data and draw order. Initialize gfx with two double-buffered RGB565 displays. Give the raster API exclusive use of GX until shutdown.
+
+[Chapter 3](docs/book/03-command-lists.md) explains how to draw two color planes, apply [RGB5 arithmetic](include/citrogx/rgb5.h) and present the result. The [on-device test](tests/raster.c) builds as `raster.3dsx` in the default 3DS build. Press START to exit.
+
 ## Build
 
 1. Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the 3DS tools. Make sure that `DEVKITPRO` gives its folder.
@@ -141,7 +147,7 @@ Call `gx::start()` once. If it returns `true`, call `triangle()` in the main loo
 3. Build the library and the examples:
 
 ```sh
-git clone --branch v1.0 https://github.com/EstebanPdN/CitroGX.git
+git clone https://github.com/EstebanPdN/CitroGX.git
 cd CitroGX
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/3DS.cmake"

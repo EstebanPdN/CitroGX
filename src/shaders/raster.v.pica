@@ -1,0 +1,16 @@
+; Transform packed pixel positions and fixed-point texture coordinates.
+.fvec extent
+.constf corner(-1.0, 1.0, 0.0, 0.0)
+.constf units(0.000244140625, 0.000244140625, 0.003921568627451, 1.0)
+.out positionOut position
+.out tint color
+.out uv0 texcoord0
+.out uv1 texcoord1
+.proc main
+    mul r0, extent, v0
+    add positionOut, corner, r0
+    mul tint, units.zzzz, v2
+    mul uv0, units, v1
+    mul uv1, units, v1
+    end
+.end

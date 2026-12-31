@@ -45,7 +45,11 @@ add_custom_command(
     VERBATIM
 )
 
+ctr_add_shader_library(citrogx_raster src/shaders/raster.v.pica)
+dkp_add_embedded_binary_library(citrogx_raster_bin citrogx_raster)
+
 add_library(citrogx STATIC
+    src/raster.cpp
     src/bounds.cpp
     src/device.cpp
     src/geometry.cpp
@@ -63,7 +67,7 @@ target_compile_features(citrogx PUBLIC cxx_std_20)
 target_include_directories(citrogx PUBLIC include PRIVATE "${shader_dir}")
 target_compile_options(citrogx PRIVATE -Wall -Wextra
     "$<$<COMPILE_LANGUAGE:CXX>:-fno-rtti;-fno-strict-aliasing>")
-target_link_libraries(citrogx PUBLIC ctru m)
+target_link_libraries(citrogx PRIVATE citrogx_raster_bin PUBLIC ctru m)
 
 option(CITROGX_EXAMPLE "Build the examples" ${PROJECT_IS_TOP_LEVEL})
 if(CITROGX_EXAMPLE)
@@ -81,4 +85,11 @@ if(CITROGX_EXAMPLE)
         target_link_libraries(${example} PRIVATE scenes)
         ctr_create_3dsx(${example} NOSMDH)
     endforeach()
+endif()
+
+option(CITROGX_RASTER_TEST "Build the dual-screen pixel test" ${PROJECT_IS_TOP_LEVEL})
+if(CITROGX_RASTER_TEST)
+    add_executable(raster tests/raster.c tests/rgb5.c)
+    target_link_libraries(raster PRIVATE CitroGX::CitroGX)
+    ctr_create_3dsx(raster NOSMDH)
 endif()

@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- Added a C interface for packed triangle lists, two texture planes, offscreen passes and independent RGB565 displays.
+- Added RGB5 addition, subtraction and half intensity with per-pixel gates. A second material handles normalized targets that round to the nearest level.
+- Added a 3DS test with synthetic LCD probes and an independent comparison of 65,536 pairs of colors and control bits.
+
 ## [1.0](https://github.com/EstebanPdN/CitroGX/releases/tag/v1.0) - 2026-12-28
 
 First public release. This edition replaces the original two-example build of 1.0 (`7ea3240`).
