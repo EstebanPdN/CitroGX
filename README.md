@@ -21,6 +21,8 @@
   <a href="https://www.patreon.com/c/EstebanPdN"><img src="docs/images/patreon.svg" width="216" height="46" alt="Support EstebanPdN on Patreon"></a>
 </p>
 
+Ports can [compile Lua 5.0 control flow to C++](docs/lua50-aot.md) and [reuse a single quad index table](docs/book/03-command-lists.md#resident-draws-and-indexed-quads). Both features are optional.
+
 CitroGX records draw calls for each game step. A second thread builds the command lists. Use it for a source port of a GameCube or Wii game, or for a new 3DS program.
 
 <p>

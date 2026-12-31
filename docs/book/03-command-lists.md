@@ -186,3 +186,39 @@ citrogx::keepLists(sink, 1); // sink gets the words of the next picture
 ---
 
 [← Memory](02-memory.md) · [Contents](README.md) · [Vertices →](04-vertices.md)
+
+## Resident draws and indexed quads
+
+Use [draw.hpp](../../include/citrogx/draw.hpp) if you already own the vertex
+streams and command lists. `draw::resident` binds the byte offset of stream
+zero and appends the 16-bit indexed draw in a single bounded operation. It
+needs 32 words. Pass `<true>` for triangle strips. A count below three, an
+odd index offset or insufficient command space leaves the list unchanged.
+
+For a glyph or sprite, write the top-left, top-right, bottom-right and
+bottom-left vertices in that order. Share one index table between batches.
+
+```cpp
+#include <citrogx/draw.hpp>
+
+constexpr unsigned capacity = 1024;
+constexpr auto indices = citrogx::draw::quadIndices<capacity>();
+
+bool drawSprites(citrogx::Words& list, unsigned vertexBytes,
+                 unsigned indexBytes, unsigned quadCount) {
+    return citrogx::draw::quads<capacity>(list, vertexBytes, indexBytes, quadCount);
+}
+```
+
+Copy `indices` once to an aligned, GPU-visible allocation and flush it before
+use. The table contains six 16-bit indices per quad. Both offsets are in
+bytes relative to the active vertex base. Move the vertex offset between
+batches and keep the index offset unchanged. With a 24-byte vertex,
+this uses 96 bytes of vertex writes per quad instead of 144, plus 12 bytes
+of shared index storage per quad of capacity. The maximum capacity is 16,384.
+
+The stream-zero offset remains active after the draw. Restore it before
+issuing an array draw relative to the old origin. The caller owns the
+stride, attribute layout, buffer lengths, transfer fences and finalizer.
+Keep buffers alive until the last list using them has completed. Do not
+split or recycle a partially written list to recover from a rejected draw.

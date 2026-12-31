@@ -7,6 +7,7 @@
 #include <citrogx/parameters.hpp>
 #include <citrogx/render.hpp>
 
+#include "lua50_contract.hpp"
 #include "matrix.hpp"
 #include "record.hpp"
 
@@ -645,6 +646,7 @@ int main() {
     RUN(drawsRequireTheWholePacket);
     RUN(residentDrawIsAtomic);
     RUN(staticQuadsRespectIndexCapacity);
+    RUN(citrogx::test::lua50NativeContract);
     RUN(finalizeAlignsToSixteenBytes);
     RUN(uniformRowsUseWzyxOrder);
     RUN(fullPaletteMatchesContiguousUpload);
