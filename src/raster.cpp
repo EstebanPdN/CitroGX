@@ -23,7 +23,7 @@ struct Raster {
     CgxRasterVertex* vertices;
     unsigned used, first, screens;
     const CgxTexture* batch;
-    bool argb, active, failed, configured, target, rotated, pending;
+    bool argb, tint, active, failed, configured, target, rotated, pending;
 } g{};
 
 bool reject() {
@@ -183,9 +183,15 @@ bool flushBatch() {
         m.stage[2] = {source, GPU_TEVOP_RGB_SRC_ALPHA, GPU_MULTIPLY_ADD, 0xFFFF0000, 0};
     } else {
         m.stage[0].source = GPU_TEXTURE0 | GPU_TEXTURE0 << 16;
+        // The second RGB source is the primary color (zero). Keep REPLACE
+        // for all-white batches and use one MODULATE for a mixed batch.
+        if (g.tint) {
+            m.stage[0].combiner = GPU_MODULATE;
+        }
     }
     const unsigned first = g.first;
     g.first = g.used;
+    g.tint = false;
     return triangles(m, g.batch, nullptr, g.vertices + first, g.used - first);
 }
 
@@ -233,6 +239,17 @@ bool quad(const CgxTexture* t, bool argb, int x, int y, int w, int h, int u, int
     out[5] = vertex(x + w, y + h, s, r);
     g.used += 6;
     return true;
+}
+
+bool blit(const CgxTexture* t, bool argb, int x, int y, int w, int h, float sx, float sy, float sw,
+          float sh, u32 color) {
+    if (!t || !t->data || !(sx >= 0 && sy >= 0 && sw > 0 && sh > 0 && sx + sw <= t->width &&
+                            sy + sh <= t->height)) {
+        return reject();
+    }
+    const float dx = 4096.f / t->width, dy = 4096.f / t->height;
+    return quad(t, argb, x, y, w, h, int(sx * dx + .5f), 4096 - int(sy * dy + .5f),
+                int((sx + sw) * dx + .5f), 4096 - int((sy + sh) * dy + .5f), color);
 }
 } // namespace
 
@@ -296,7 +313,7 @@ bool cgxBegin() {
     g.used = g.first = g.screens = 0;
     g.batch = nullptr;
     g.active = true;
-    g.configured = g.failed = g.target = g.rotated = false;
+    g.configured = g.failed = g.target = g.rotated = g.tint = false;
     g.list = Words(g.storage, g.storage + kWords);
     return true;
 }
@@ -462,11 +479,16 @@ bool cgxRect(int x, int y, int w, int h, uint32_t rgba) {
 
 bool cgxBlit(const CgxTexture* t, bool argb, int x, int y, int w, int h, float sx, float sy, float sw,
              float sh) {
-    if (!t || !t->data || !(sx >= 0 && sy >= 0 && sw > 0 && sh > 0 && sx + sw <= t->width &&
-                            sy + sh <= t->height)) {
-        return reject();
+    return blit(t, argb, x, y, w, h, sx, sy, sw, sh, 0xFFFFFFFF);
+}
+
+bool cgxBlitTint(const CgxTexture* t, int x, int y, int w, int h, float sx, float sy, float sw,
+                 float sh, uint32_t rgb) {
+    const u32 color = rgb | 0xFF000000u;
+    if (!blit(t, false, x, y, w, h, sx, sy, sw, sh, color)) {
+        return false;
     }
-    const float dx = 4096.f / t->width, dy = 4096.f / t->height;
-    return quad(t, argb, x, y, w, h, int(sx * dx + .5f), 4096 - int(sy * dy + .5f),
-                int((sx + sw) * dx + .5f), 4096 - int((sy + sh) * dy + .5f), 0xFFFFFFFF);
+    // blit() has already flushed any previous texture.
+    g.tint |= color != 0xFFFFFFFF;
+    return true;
 }

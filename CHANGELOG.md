@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Added a C interface for packed triangle lists, two texture planes, offscreen passes and independent RGB565 displays.
+- Added `cgxBlitTint` for opaque native textures. Adjacent blits of one texture can use different vertex colors in a single draw.
 - Added RGB5 addition, subtraction and half intensity with per-pixel gates. A second material handles normalized targets that round to the nearest level.
 - Added a 3DS test with synthetic LCD probes and an independent comparison of 65,536 pairs of colors and control bits.
 

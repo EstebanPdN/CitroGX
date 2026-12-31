@@ -138,6 +138,19 @@ The raster and scene renderers each need exclusive use of GX.
 
 The [command writer](../../src/raster.cpp) closes a batch before a texture, pass or transfer changes. It writes the framebuffer flush and invalidate commands before finalizing the list. Each part has its own cache flush. A new draw explicitly sets both sampler enables, the six stages and the pixel tests. A color-only display pass disables depth access.
 
+### Tint adjacent rectangles
+
+Use `cgxBlitTint` for a texture in native channel order. The source and
+destination use the same coordinates as `cgxBlit`. Supply a color in
+`0xFFBBGGRR` order. The draw ignores the high byte and stays opaque.
+Each vertex carries the color of its rectangle. Stage 0 multiplies the
+texture and vertex RGB channels. For example, `0xFF808080` gives about half
+intensity. Black texels stay black and white texels take the supplied color.
+
+Consecutive native blits of the same texture share a draw even when the tint
+changes. A batch with only white tints keeps the original texture operation.
+For an image uploaded as `0xAARRGGBB`, use `cgxBlit` with `argb` set to true.
+
 ### Map layer rules to registers
 
 | Input rule | PICA200 operation |
@@ -170,8 +183,10 @@ units for half operations to place odd sums below the midpoint. Stage 5 adds
 mismatch with the rounding variant. A transfer failure fails the test.
 
 In `raster.3dsx`, each LCD has six bars. They check the four quadrants in
-reading order, the half-alpha overlay and the black border. The separate bar
-at the lower right of the bottom LCD reports the RGB5 comparison. Green means
+reading order, the half-alpha overlay and the black border. Two more bars
+appear at the lower right of the bottom LCD. The upper bar checks six tints
+on white and black, a white tint and an ordinary blit on gray, and rejection
+of invalid inputs. The lower bar reports the RGB5 comparison. Green means
 success. Red means failure.
 
 <!-- navigation -->

@@ -78,6 +78,10 @@ bool cgxDraw(const CgxMaterial* material, const CgxTexture* tex0, const CgxTextu
 bool cgxRect(int x, int y, int w, int h, uint32_t rgba);
 bool cgxBlit(const CgxTexture* texture, bool argb, int x, int y, int w, int h, float sx, float sy,
              float sw, float sh);
+// Multiply native texture RGB by vertex color 0xFFBBGGRR. Ignore the high byte.
+// White preserves the texture. A color change alone does not split a batch.
+bool cgxBlitTint(const CgxTexture* texture, int x, int y, int w, int h, float sx, float sy,
+                 float sw, float sh, uint32_t rgb);
 
 #ifdef __cplusplus
 }
