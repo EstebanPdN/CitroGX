@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Add a [build-time converter](tools/n64/README.md) for a subset of Fast3D, F3DEX and F3DEX2. The optional N64 sample uses generated triangles.
+- Document the [Fast3D equivalents](tools/n64/EQUIVALENCES.md). Add a host-only CMake target, expanded resource adapter, model matrix palettes, vertex edits, texture subranges, palette updates, explicit pixel states and an ordered collision visitor.
+- Add native rectangle, transform and sprite helpers. Verify the example ELF excludes the host converter.
+- Add a [build-time converter](tools/n64/README.md) for a subset of Fast3D, F3DEX and F3DEX2. The optional N64 sample uses generated triangles and rectangles on both LCDs.
 - Add native N64 mesh draws, a PICA200 vertex program, six-stage combiners, state for dynamic draws and version 2 N64 packs. The existing scene file version stays unchanged.
 - Add lower-screen draws, upper-screen retention and cancellation of an open step. Track the latest upper picture independently of lower-only updates.
 - Keep caller geometry in the model cache key. Read only the used bytes in the last row of a cropped tile.

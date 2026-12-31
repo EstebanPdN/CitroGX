@@ -138,3 +138,9 @@ A build computer can flatten a static display list into indexed triangles. The c
 An N64 pack starts with a 128-byte header. Its vertex contains three signed position components, a matrix selector, two texture coordinates and four color or normal bytes. This gives 16 bytes per vertex. A part selects a material and a run of 16-bit indices. Several parts can share vertices. Each material selects GPU state for the pixel tests and up to six combiner stages. The PICA200 vertex program transforms positions and can calculate a light, reflection coordinates and fog.
 
 The pack can use external C tables or contain all its records. The compiler and linker resolve the pointers in the external tables. Embedded tables use offsets and record numbers. The loader resolves them once when the program opens the bank. The application supplies changing poses and colors at draw time. See [the record definitions](../../include/citrogx/n64.h) and [the 3DS example](../../examples/n64/main.cpp).
+
+### Separate import work from game draws
+
+Build the importer with the host target `CitroGX::Fast3D`. For static models the converter latches the light and model matrix when it loads each vertex. It emits an index into the pose palette. A collision visitor can consume faces in the original order before graphics batching. Use caller-supplied vertices for geometry that changes during play.
+
+The 3DS target `CitroGX::CitroGX` can draw screen rectangles, sprites and models. It accepts native materials and poses. The [equivalence table](../../tools/n64/EQUIVALENCES.md) maps the source operations to the corresponding build step, native API or port responsibility. The [example](../../examples/n64/main.cpp) uses prepared models on the top LCD and dynamic quads on the lower LCD.

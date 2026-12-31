@@ -2,13 +2,27 @@
 
 The converter runs on the build computer. A port supplies the addresses, vertex data, images and lights through [Source](fast3d.hpp). The 3DS needs the resulting meshes and GPU state. It never calls the converter.
 
+[Command-by-command equivalences](EQUIVALENCES.md) · [Host API](fast3d.hpp) · [Native API](../../include/citrogx/n64.hpp)
+
+## Add the converter to a port
+
+Use the host toolchain for the asset compiler. Add this directory to the build that owns the port's importer.
+
+```cmake
+add_subdirectory(path/to/CitroGX/tools/n64 fast3d-tools)
+target_link_libraries(my_importer PRIVATE CitroGX::Fast3D)
+```
+
+In the separate 3DS build link the game to `CitroGX::CitroGX`. The converter target refuses the console toolchain. The sample CI checks the final ELF for the native draw functions and for accidental converter linkage.
+
 ## Build the example
 
 Use a C++20 compiler on the computer and the devkitPro toolchain for the 3DS. Run these commands at the repository root.
 
 ```sh
 cmake -S . -B build-host -G Ninja -DCITROGX_HOST_TESTS=ON
-cmake --build build-host --target fast3d
+cmake --build build-host --target fast3d n64_geometry n64_rect n64_surface n64_commands
+ctest --test-dir build-host -R "fast3d|n64_" --output-on-failure
 build-host/fast3d build-host/shapes.bin build-host/shapes.inc
 cmake -S . -B build-3ds -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/3DS.cmake" \
@@ -16,14 +30,14 @@ cmake -S . -B build-3ds -G Ninja -DCMAKE_BUILD_TYPE=Release \
 cmake --build build-3ds --target n64_3dsx
 ```
 
-Open `build-3ds/n64.3dsx`. The left triangle is red. The right triangle has a red corner, a green corner and a blue corner. Press START to exit. Both models come from the same commands. The right model inherits smooth shading from a preceding list. See the [source data](../../tests/fast3d.cpp) and [3DS program](../../examples/n64/main.cpp). They use only generated shapes.
+Open `build-3ds/n64.3dsx`. The left triangle is red. The right triangle has a red corner, a green corner and a blue corner. The lower LCD shows three color bars and an interpolated quad. Press START to exit. Both models come from the same commands. The right model inherits smooth shading from a preceding list. See the [source data](../../tests/fast3d.cpp) and [3DS program](../../examples/n64/main.cpp). They use only generated shapes.
 
 ## Supply the data
 
 1. Implement `Source` for your files. Resolve segmented addresses on the computer. Keep texture bytes in cartridge order and give the converter host values for commands and vertices. Reject reads outside each resource.
 2. Select `Microcode::Fast3D`, `F3DEX` or `F3DEX2`. Call `Converter::list` for each static root. Include the geometry flags of the caller and, when necessary, the address of the preceding list. Leave `anyOrder` false unless depth and blending permit regrouping.
-3. Call `report`. Treat warnings as a failed import until the port handles the reported operation. For example, split a list at a matrix change and provide each transform in a pose. Use `material` for a state used with dynamic vertices.
-4. Call `write` to make a binary pack and C tables. Pass a name and model number for each exported list. Compile the tables once. Keep the pack with the tables from the same conversion.
+3. Call `report`. Resolve warnings before export. The writer returns false if any remain. Split a model if it uses more than 20 distinct affine transforms. Use `material` for a state used with dynamic vertices.
+4. Call `write` to make a binary pack and C tables. Pass a name and model number for each exported list. Compile the tables once. Keep the pack with the tables from the same conversion. Each exported static model has a companion `NAME_matrices` array of 3 × 4 transforms. Supply these or their animated replacements in a pose.
 
 | Source operation | Converted data or draw |
 | --- | --- |
@@ -34,7 +48,29 @@ Open `build-3ds/n64.3dsx`. The left triangle is red. The right triangle has a re
 | Alpha, depth, decal and blend state | A pixel mode or a port-supplied pixel state |
 | Primitive, environment and fog colors | Material constants or values from the draw state |
 
-This covers a subset of each microcode. One directional light, one sampled texture per material and six stages are available. Matrix stacks, arbitrary RDP operations, YUV and partial palette bank uploads need preparation by the port. The edge test, linear filtering and decal bias approximate original hardware behavior. Check each game against reference pictures.
+This covers a subset of each microcode. One directional light, one sampled texture per material and six stages are available. The converter accepts model matrix pushes, multiplication, loads and pops. Supply the camera projection separately. Arbitrary RDP operations and YUV need preparation by the port. The edge test, linear filtering and decal bias approximate original hardware behavior. Check each game against reference pictures.
+
+## Select the output for each root
+
+- For an ordinary model use `list`. The importer retains the vertex cache and state across calls, including the state of `ListOptions::before`. For a known caller vertex range, set `vertices`, `firstVertex`, `vertexCount` and `firstSlot`. They participate in the cache key.
+- For an expanded resource, read its reference on the host and use [expanded](expanded.hpp) to normalize the operation. Supply the returned command from `Source::command`. Vertices with an offset use the source's vertex index. Light addresses and palette addresses must support byte offsets.
+- Use `RasterPolicy::Layer` for layer-based passes or `RasterPolicy::Explicit` for the port's strict depth comparison, inclusive decals, explicit thresholds and independently selected blend and write masks.
+- For rectangles, call `rectangles` and emit [native quads](../../include/citrogx/n64_rect.hpp) in order. The screen producer owns the selected image, target format, clip, color and pixel material. Keep screen operations separate from model roots.
+- For static collision roots, pass a visitor to `geometry`. The following example collects positions, flags and surface metadata. A port can apply its own physics filters and serialize the indexed data. The pass does not sample textures.
+
+```cpp
+#include "geometry.hpp"
+
+fast3d::CollisionGeometry collect(const fast3d::Source& source, fast3d::Address root, bool mirror) {
+    fast3d::Converter build(source, fast3d::Microcode::F3DEX);
+    fast3d::CollisionGeometry mesh;
+    mesh.surface = {1, 3, 0};
+    mesh.reverseWinding = mirror;
+    build.geometry(root, {}, std::ref(mesh));
+    if (build.warnings()) throw std::runtime_error("Incomplete collision geometry");
+    return mesh;
+}
+```
 
 ## Draw on the console
 

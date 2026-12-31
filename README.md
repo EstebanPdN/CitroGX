@@ -74,7 +74,7 @@ The PICA200 has no programmable pixel shaders. The book shows how to make each e
 
 ## Native Nintendo 64 meshes
 
-The optional [Fast3D converter and example](tools/n64/README.md) prepare indexed meshes and materials on a computer. The 3DS draws the result with a dedicated PICA200 vertex program. Ports can also submit dynamic vertices and update the lower LCD. See [n64.hpp](include/citrogx/n64.hpp) for the runtime API.
+The optional [Fast3D converter and example](tools/n64/README.md) prepare indexed meshes and materials on a computer. The 3DS draws the result with a dedicated PICA200 vertex program. Ports can also submit dynamic vertices and update the lower LCD. See the [Fast3D equivalence table](tools/n64/EQUIVALENCES.md) and [n64.hpp](include/citrogx/n64.hpp) for the native API.
 
 ## Examples
 
