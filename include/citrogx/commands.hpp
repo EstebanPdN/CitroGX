@@ -4,91 +4,14 @@
 #ifndef CITROGX_COMMANDS_HPP
 #define CITROGX_COMMANDS_HPP
 
+#include "packets.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 
 namespace citrogx {
 
-using u8 = std::uint8_t;
-using u16 = std::uint16_t;
-using u32 = std::uint32_t;
-using s16 = std::int16_t;
-
-namespace reg { // Names as in 3dbrew's "GPU/Internal Registers"
-enum : unsigned {
-    Finalize = 0x010,
-    FaceCulling = 0x040,
-    ViewportWidth = 0x041,
-    ClipPlane = 0x047,
-    DepthMapScale = 0x04D,
-    EarlyDepthFunction = 0x061,
-    EarlyDepthTest1 = 0x062,
-    EarlyDepthClear = 0x063,
-    ScissorMode = 0x065,
-    ViewportPlace = 0x068,
-    EarlyDepthData = 0x06A,
-    DepthMapEnable = 0x06D,
-    RenderSize = 0x06E,
-    UnitConfig = 0x080,
-    Unit0Shadow = 0x08B,
-    LightingEnable0 = 0x08F,
-    CombinerBuffer = 0x0E0,
-    FogColor = 0x0E1,
-    CombinerBufferColor = 0x0FD,
-    ColorOperation = 0x100,
-    BlendFunction = 0x101,
-    LogicOperation = 0x102,
-    BlendColor = 0x103,
-    AlphaTest = 0x104,
-    StencilTest = 0x105,
-    StencilOperation = 0x106,
-    DepthColorMask = 0x107,
-    PictureInvalidate = 0x110,
-    PictureFlush = 0x111,
-    ColorRead = 0x112,
-    DepthFormat = 0x116,
-    ColorFormat = 0x117,
-    EarlyDepthTest2 = 0x118,
-    PictureBlock32 = 0x11B,
-    DepthPlace = 0x11C,
-    GasDepthFunction = 0x126,
-    FragmentShadow = 0x130,
-    LightingEnable1 = 0x1C6,
-    VertexBase = 0x200,
-    VertexFormatLow = 0x201,
-    VertexBuffer0 = 0x203,
-    IndexBuffer = 0x227,
-    VertexCount = 0x228,
-    GeometryConfig = 0x229,
-    FirstVertex = 0x22A,
-    DrawArrays = 0x22E,
-    DrawElements = 0x22F,
-    VertexFunction = 0x231,
-    FixedIndex = 0x232,
-    FixedData = 0x233,
-    AttributeCount = 0x242,
-    StartDraw = 0x245,
-    GeometryConfig2 = 0x253,
-    PrimitiveConfig = 0x25E,
-    PrimitiveRestart = 0x25F,
-    Bools = 0x2B0,
-    VertexInput = 0x2B9,
-    VertexEntry = 0x2BA,
-    VertexPermutation = 0x2BB,
-    FloatIndex = 0x2C0,
-    FloatData = 0x2C1,
-};
-// Each texture unit: border color, size, parameters, levels, address.
-constexpr unsigned kUnitBorder[3]{0x081, 0x091, 0x099};
-constexpr unsigned kUnitType[3]{0x08E, 0x096, 0x09E};
-// Each stage: sources, operands, operation, constant, scale.
-constexpr unsigned kStage[6]{0x0C0, 0x0C8, 0x0D0, 0x0D8, 0x0F0, 0x0F8};
-} // namespace reg
-
-constexpr u32 commandHead(unsigned reg, unsigned mask, unsigned further, bool nextRegisters) {
-    return (nextRegisters ? 0x80000000u : 0u) | further << 20 | mask << 16 | reg;
-}
 inline u32 bitsOf(float f) {
     u32 b;
     std::memcpy(&b, &f, 4);
@@ -242,40 +165,11 @@ public:
         if ((byteOffset & 1) || count < 3 || !room(30)) {
             return false;
         }
-        constexpr auto h = [](unsigned r, unsigned mask = 15) { return u32(mask << 16 | r); };
-        const u32 words[]{
-            strip ? 0x100u : 0x300u,
-            h(reg::PrimitiveConfig, 2),
-            1,
-            h(reg::PrimitiveRestart),
-            0x80000000u | byteOffset,
-            h(reg::IndexBuffer),
-            count,
-            h(reg::VertexCount),
-            0,
-            h(reg::FirstVertex),
-            strip ? 0u : 0x100u,
-            h(reg::GeometryConfig, 2),
-            strip ? 0u : 0x100u,
-            h(reg::GeometryConfig2, 2),
-            0,
-            h(reg::StartDraw, 1),
-            1,
-            h(reg::DrawElements),
-            1,
-            h(reg::StartDraw, 1),
-            0,
-            h(reg::GeometryConfig, 2),
-            0,
-            h(reg::GeometryConfig2, 2),
-            1,
-            h(reg::VertexFunction),
-            0,
-            h(reg::PrimitiveConfig, 8),
-            0,
-            h(reg::PrimitiveConfig, 8),
-        };
-        copy(words, sizeof words / sizeof *words);
+        const auto& packet = packets::kIndexed[strip];
+        u32* draw = at_;
+        copy(packet.data(), packet.size());
+        draw[4] = 0x80000000u | byteOffset;
+        draw[6] = count;
         return true;
     }
     // Draw triangles (0), a strip (0x100) or a fan (0x200). The first
@@ -284,16 +178,11 @@ public:
         if ((primitive != 0 && primitive != 0x100 && primitive != 0x200) || count < 3 || !room(22)) {
             return false;
         }
-        constexpr auto h = [](unsigned r, unsigned mask = 15) { return u32(mask << 16 | r); };
-        const u32 words[]{
-            primitive,   h(reg::PrimitiveConfig, 2), 1,     h(reg::PrimitiveRestart),
-            0x80000000u, h(reg::IndexBuffer),        count, h(reg::VertexCount),
-            first,       h(reg::FirstVertex),        1,     h(reg::GeometryConfig2, 1),
-            0,           h(reg::StartDraw, 1),       1,     h(reg::DrawArrays),
-            1,           h(reg::StartDraw, 1),       0,     h(reg::GeometryConfig2, 1),
-            1,           h(reg::VertexFunction),
-        };
-        copy(words, sizeof words / sizeof *words);
+        const auto& packet = packets::kArrays[primitive >> 8];
+        u32* draw = at_;
+        copy(packet.data(), packet.size());
+        draw[6] = count;
+        draw[8] = first;
         return true;
     }
     // Reserve up to four words to align the list length to 16 bytes.

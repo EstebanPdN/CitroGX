@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The compiler prepares [draw packets](include/citrogx/packets.hpp), register masks, texture combiners and brightness levels. Indexed and array draws fill only two words after copying the selected packet.
 - Reject a nonfinite movement component before ARM fixed-point conversion. Run the contract tests on 3DS with `CITROGX_3DS_CONTRACTS`.
 - Nintendo DS ports can use [ds.hpp](include/citrogx/ds.hpp) to prepare brightness and fog colors and fit W-buffer fog to the 128 intervals of the PICA200.
 - Ports that manage their own GPU queue can append the engine’s triangle draws to an existing PICA200 list with [commands.hpp](include/citrogx/commands.hpp). The writer also accepts uniform rows in GPU order and repeated writes to one register. See [Chapter 3](docs/book/03-command-lists.md).

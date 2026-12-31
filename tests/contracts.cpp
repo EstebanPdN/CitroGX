@@ -2,6 +2,7 @@
 #include <citrogx/ds.hpp>
 #include <citrogx/hand.hpp>
 #include <citrogx/native_format.h>
+#include <citrogx/packets.hpp>
 #include <citrogx/parameters.hpp>
 #include <citrogx/render.hpp>
 
@@ -186,6 +187,66 @@ bool registerRunsPadToEvenWords() {
     constexpr gx::u32 expected[]{7, 0x00050123, 10, 0x801f0040, 20, 0, 10, 0x802f0080, 20, 30, 10, 20};
     CHECK(words.size() == 12 && !words.room(1));
     CHECK(std::equal(std::begin(expected), std::end(expected), buffer));
+    return true;
+}
+
+bool fixedPacketsKeepTheirHeaders() {
+    namespace pk = gx::packets;
+    static_assert(pk::kIndexed[0].size() == 30 && pk::kArrays[0].size() == 22);
+    constexpr auto state = [] {
+        std::array<gx::u32, 8> words{};
+        pk::masked<gx::reg::GasDepthFunction, 8>(words.data(), 0x03000000);
+        pk::masked<gx::reg::ColorOperation, 7>(words.data() + 2, 0x100);
+        pk::buffer0(words.data() + 4, 0x1234, 0x210, 0x30100000);
+        return words;
+    }();
+    constexpr gx::u32 expected[]{0x03000000, 0x00080126, 0x100, 0x00070100,
+                                 0x1234,     0x802f0203, 0x210, 0x30100000};
+    CHECK(std::equal(state.begin(), state.end(), std::begin(expected)));
+    for (unsigned i = 0; i < 3; ++i) {
+        std::array<gx::u32, 22> dst{};
+        gx::Words out(dst.data(), dst.data() + dst.size());
+        CHECK(out.arrays(i << 8, 9, 12));
+        CHECK(dst[0] == (i << 8) && dst[6] == 9 && dst[8] == 12);
+        dst[6] = dst[8] = 0;
+        CHECK(dst == pk::kArrays[i]);
+    }
+    for (bool strip : {false, true}) {
+        std::array<gx::u32, 30> dst{};
+        gx::Words out(dst.data(), dst.data() + dst.size());
+        CHECK(out.indexed(0x82, 12, strip));
+        CHECK(dst[4] == 0x80000082 && dst[6] == 12);
+        dst[4] = dst[6] = 0;
+        CHECK(dst == pk::kIndexed[strip]);
+    }
+    return true;
+}
+
+bool combinerPacketsPreserveAlpha() {
+    namespace pk = gx::packets;
+    static_assert(pk::texture(false, true)[0] == 0x30000 && pk::tone(-8)[3] == 0x80000000);
+#ifdef __3DS__
+    static_assert(pk::tone(1)[0] ==
+                  (GPU_TEVSOURCES(GPU_CONSTANT, GPU_PREVIOUS, GPU_CONSTANT) | (GPU_PREVIOUS << 16)));
+    static_assert(pk::tone(1)[1] == GPU_TEVOPERANDS(0, 0, GPU_TEVOP_RGB_SRC_ALPHA));
+    static_assert(pk::tone(1)[2] == GPU_INTERPOLATE);
+#endif
+    for (bool rgb : {false, true}) {
+        for (bool alpha : {false, true}) {
+            const auto& stage = pk::texture(rgb, alpha);
+            const unsigned channels = (rgb ? 1u : 0u) | (alpha ? 0x10000u : 0u);
+            const pk::Stage expected{3 * channels, 0, channels, 0xffffffff, 0};
+            CHECK(stage == expected);
+        }
+    }
+    const pk::Stage pass{0x000f000f, 0, 0, 0xffffffff, 0};
+    CHECK(pk::tone(0) == pass);
+    for (int level = -17; level <= 17; ++level) {
+        if (level) {
+            const pk::Stage expected{0x000f0efe, 0x200, 4, gx::ds::brightness(level), 0};
+            CHECK(pk::tone(level) == expected);
+        }
+    }
     return true;
 }
 
@@ -535,6 +596,8 @@ int main() {
     RUN(viewMidpointUsesWorldSpaceEye);
     RUN(movementTruncatesAndRejectsInvalidAxes);
     RUN(registerRunsPadToEvenWords);
+    RUN(fixedPacketsKeepTheirHeaders);
+    RUN(combinerPacketsPreserveAlpha);
     RUN(dsMaterialConstantsClampAndExpand);
     RUN(dsFogInterpolatesShiftedDepth);
     RUN(dsFogFitsClampedVisibility);

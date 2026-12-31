@@ -87,6 +87,24 @@ To change selected bytes, call `write(reg, mask, consecutive, values, count)`. E
 
 The calls `indexed()`, `arrays()`, `write()`, `repeat()` and `packedRows()` check the space for the whole packet. They return `false` and leave the list unchanged if it cannot fit. Call `room()` before using the other writes. Keep four words for `finish()` at the end of a full list. The caller checks the source buffers, flushes the cache and submits the list.
 
+### Reuse fixed packets
+
+The compiler builds the draw templates in `<citrogx/packets.hpp>`. An indexed draw copies 30 words and fills the index buffer offset and count. A draw from an array copies 22 words and fills the count and first vertex. The templates have a count of zero. Always use `Words::indexed()` or `Words::arrays()` to put them in a list.
+
+The same header holds all four choices for sampling texture 0 and all 33 brightness levels. Each choice has five words in register order. For example, a glyph mask supplies only alpha, and a darkening level of eight mixes half black into the result.
+
+```cpp
+if (!out.room(12)) {
+    return false;
+}
+const auto& mask = citrogx::packets::texture(false, true);
+const auto& shade = citrogx::packets::tone(-8);
+out.run(citrogx::reg::kStage[0], mask.data(), 5);
+out.run(citrogx::reg::kStage[1], shade.data(), 5);
+```
+
+For a fixed register and byte mask, `packets::masked<Register, Mask>(dst, value)` writes two words. The compiler sets the header. Use `packets::buffer0(dst, offset, low, high)` for the four words that bind the first vertex buffer. Reserve the space before either call. Both write to the address you pass and leave the list cursor alone.
+
 ### Example from a Nintendo DS port
 
 A port can prepare native materials before it writes the list. Here is one mapping for a DS game with a W-buffer. Include `<citrogx/ds.hpp>` to calculate the constants and fog table. The port chooses these rules and keeps track of which registers have changed.
