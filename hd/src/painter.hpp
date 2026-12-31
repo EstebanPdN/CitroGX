@@ -79,6 +79,7 @@ template <class T> struct Never {
 struct NoHd {
     static constexpr float gain{}, sky{}, edge{}, rim{}, under{}, round[3]{}, way[3]{}, center[3]{}, reach{}, toward[3]{}, shade[3]{}, corners{}, person[3]{}, close{}, lava[3]{}, water[3]{}, cover{};
     static constexpr std::uint8_t glow{};
+    static constexpr float molten{};
     static constexpr bool slowFog{}, walled{};
     static constexpr unsigned scenery{}, lamps{};
     static constexpr Hd::Lamp lamp[Hd::kLamps]{};

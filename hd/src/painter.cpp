@@ -3486,6 +3486,7 @@ void Painter::brighten(const BrightenEntry& e) {
     const bool corners = e.glow && hd_.corners > 0;
     // The buffers hold the picture in the first 240 columns and the last 400 rows of a texture.
     static constexpr Matrix whole{{{239.f / 256, 0, 0, 0.5f / 256}, {0, 399.f / 512, 0, 112.5f / 512}}};
+    const float lava = hd_.molten;   // Around lava things glow a little more
     if (glow) {
         // The Wii U's own: what no light falls on shines, the sky first of all (its materials say so). This light, as
         // light and not as a colour, is spread three times, by 4, 9 and 17 pixels of this picture, each with a colour of
@@ -3535,7 +3536,12 @@ void Painter::brighten(const BrightenEntry& e) {
             }
             Surface over = hand::surface(part, &spread == spreads ? kAsItIs : hand::pixels({Factor::OneMinusDestination, Factor::One}, NoDepth));
             over.image[0] = fixed_.glow[0];
-            for (unsigned c = 0; c < 3; ++c) over.colors.konst[0][c] = u8(.5f / kOwnLight * 255 * spread.colour[c]), over.colors.konst[1][c] = spread.fire[c];
+            for (unsigned c = 0; c < 3; ++c) {
+                // The closest halo grows in every colour, the wider two only in blue.
+                const float more = &spread == spreads ? 1 + .2f * lava : c == 2 ? 1 + .15f * lava : 1.f;
+                over.colors.konst[0][c] = u8(std::min(.5f / kOwnLight * 255 * spread.colour[c] * more, 255.f));
+                over.colors.konst[1][c] = spread.fire[c];
+            }
             into(device::glow(1), over);
         }
     }
@@ -3632,10 +3638,16 @@ void Painter::brighten(const BrightenEntry& e) {
     if (glow) {
         // At most this much of it. What stands before a bright sky has that light from all sides, and a bird in the middle
         // of it all but vanished: more than one in ten of its contrast has to be left.
-        static constexpr auto spread = look({{subtract(hand::Fixed, Image0), keep(hand::Fixed), C0},
+        // Light adds up as light: a weak glow on dark rock shows more than its share as a colour. Around lava, where nothing
+        // else is bright, one sees that, so there a part of s (1 - s) comes on top: most at the halo's outer half.
+        static constexpr auto spread = look({{times(Image0, inverse(Image0)), keep(hand::Fixed), Nothing},
+                                             {timesAdd(Before, hand::Fixed, Image0), keep(hand::Fixed), C1},
+                                             {subtract(hand::Fixed, Before), keep(hand::Fixed), C0},
                                              {subtract(hand::Fixed, Before), keep(hand::Fixed), C0}});
         Surface over = hand::surface(spread, hand::pixels({Factor::OneMinusDestination, Factor::One}, NoDepth));
         over.image[0] = fixed_.glow[1];
+        static constexpr float softer[3]{.25f, .5f, .5f};
+        for (unsigned c = 0; c < 3; ++c) over.colors.color[1][c] = std::int16_t(255 * softer[c] * lava);
         for (unsigned c = 0; c < 4; ++c) over.colors.color[0][c] = hd_.glow;
         mistQuad(over);
     }
@@ -3891,6 +3903,7 @@ void Painter::walk(const Record& record) {
     moments_ = 1;
     ++stamp_;
     used_ = 0;
+    fogBend_ = 0;                    // Not the curve that the list before ended with
 #ifdef CITROGX_HD_CHECK_PAIRS
     if (check == Check::None)
 #endif

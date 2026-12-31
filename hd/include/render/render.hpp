@@ -390,6 +390,7 @@ struct Hd {
     float under;                     // How much more of that light comes from below than from above, as over lava: 0 to 1
     float rim;                       // The same for the image of the ramp (Painter::rimLight): the fourth root of its part of the light there
     float cover;                     // How much of the sun's light gets into its shadows when the sky is overcast, 0 to 1
+    float molten;                    // Around lava, everything that glows does so a little more: 0 to 1. Zero keeps the usual glow.
 };
 constexpr unsigned kSunnySilhouettes = kSilhouettes - 2; // So many are free while the HD mode shows the sun's shadows
 extern unsigned gHdSun[8];

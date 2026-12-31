@@ -72,6 +72,7 @@ u32 vramSpaceFree(void);
 u32 linearSpaceFree(void);
 u32 osConvertVirtToPhys(const void* p); /* The console address. Zero outside both memories. */
 Result GSPGPU_FlushDataCache(const void* p, u32 size); /* No effect on a computer. */
+Result GSPGPU_InvalidateDataCache(const void* p, u32 size); /* No effect on a computer. */
 
 /* Vertex programs. */
 typedef struct {

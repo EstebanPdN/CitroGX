@@ -4,8 +4,11 @@
 #ifdef CITROGX_HD_CHECK_PAIRS
 #include "check_lists.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 namespace render {
 namespace {
@@ -67,7 +70,24 @@ bool clearsScreen(const u32* words, std::size_t count, u32 colorAddress) {
     return false;
 }
 
-ListsDiffer compareLists(const u32* one, std::size_t oneCount, const u32* two, std::size_t twoCount, char* line, std::size_t size) {
+ListsDiffer compareLists(const u32* one, std::size_t oneCount, const u32* two, std::size_t twoCount, char* line, std::size_t size, bool sharedFog) {
+    // Vertex rows of painter.cpp: 73 is R_Fog, 74 to 86 hold colours up to R_Pick, and the second and third number of 87
+    // (R_Movement) choose one of the fog's curves.
+    constexpr unsigned kFogRow = 73, kCurveRow = 87;
+    const auto nearRow = [&](unsigned r, unsigned k, u32 x, u32 y) {
+        if (!sharedFog || r < kFogRow || r > kCurveRow || (r == kCurveRow && (k < 1 || k > 2))) return false;
+        float a, b;
+        std::memcpy(&a, &x, 4), std::memcpy(&b, &y, 4);
+        const float apart = std::fabs(a - b), size = std::max({std::fabs(a), std::fabs(b), .05f});
+        return apart <= (r == kFogRow ? .02f * size : r == kCurveRow ? .13f : 2.01f / 255);
+    };
+    // The constants of the six stages, and that of their buffer.
+    const auto nearColour = [&](unsigned r, u32 x, u32 y) {
+        if (!sharedFog || (r != 0xC3 && r != 0xCB && r != 0xD3 && r != 0xDB && r != 0xF3 && r != 0xFB && r != 0xFD)) return false;
+        for (unsigned c = 0; c < 32; c += 8)
+            if (std::abs(int(x >> c & 255) - int(y >> c & 255)) > 2) return false;
+        return true;
+    };
     ListsDiffer d;
     auto* a = static_cast<Machine*>(std::calloc(2, sizeof(Machine)));
     if (!a) return d;
@@ -84,12 +104,13 @@ ListsDiffer compareLists(const u32* one, std::size_t oneCount, const u32* two, s
         const bool stretched = (a->reg[reg::Bools] ^ b->reg[reg::Bools]) == kStretched && a->reg[reg::Bools] & kStretched;
         d.stretched += stretched;
         for (unsigned r = 0; r < 0x300; ++r) {
-            if (a->reg[r] == b->reg[r] || passing(r) || (stretched && (r == reg::Bools || r == reg::VertexEntry))) continue;
+            if (a->reg[r] == b->reg[r] || passing(r) || (stretched && (r == reg::Bools || r == reg::VertexEntry)) ||
+                nearColour(r, a->reg[r], b->reg[r])) continue;
             note("register", r, a->reg[r], b->reg[r]);
         }
         for (unsigned r = 0; r < 96; ++r)
             for (unsigned k = 0; k < 4; ++k)
-                if (a->rows[r][k] != b->rows[r][k]) note("row", r * 4 + k, a->rows[r][k], b->rows[r][k]);
+                if (a->rows[r][k] != b->rows[r][k] && !nearRow(r, k, a->rows[r][k], b->rows[r][k])) note("row", r * 4 + k, a->rows[r][k], b->rows[r][k]);
         for (unsigned r = 0; r < 16; ++r)
             for (unsigned k = 0; k < 3; ++k)
                 if (a->fixed[r][k] != b->fixed[r][k]) note("fixed value", r * 4 + k, a->fixed[r][k], b->fixed[r][k]);

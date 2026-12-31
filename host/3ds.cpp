@@ -264,6 +264,9 @@ u32 osConvertVirtToPhys(const void* p) {
 Result GSPGPU_FlushDataCache(const void*, u32) {
     return 0;
 }
+Result GSPGPU_InvalidateDataCache(const void*, u32) {
+    return 0;
+}
 
 // ---- Application frame ----
 

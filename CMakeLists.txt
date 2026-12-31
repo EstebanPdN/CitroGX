@@ -73,12 +73,17 @@ if(CITROGX_HOST_TESTS)
     target_compile_features(contracts PRIVATE cxx_std_20)
     target_include_directories(contracts PRIVATE include src)
     add_test(NAME contracts COMMAND contracts)
-    foreach(sample IN ITEMS normals shadows)
+    foreach(sample IN ITEMS normals seams shadows thin_band)
         add_executable(${sample} tests/${sample}.cpp)
         target_compile_features(${sample} PRIVATE cxx_std_20)
         target_include_directories(${sample} PRIVATE include)
+        target_compile_options(${sample} PRIVATE -UNDEBUG)
         add_test(NAME ${sample} COMMAND ${sample})
     endforeach()
+    # The picture tests need picasso from devkitPro to assemble the vertex programs.
+    find_program(CITROGX_PICASSO picasso
+        HINTS "$ENV{DEVKITPRO}/tools/bin" "$ENV{HOME}/devkitpro/tools/bin" /opt/devkitpro/tools/bin)
+    find_package(Threads REQUIRED)
     add_subdirectory(tests/hd)
     add_subdirectory(tools/n64)
     foreach(name IN ITEMS fast3d n64_geometry n64_rect n64_surface n64_commands)
@@ -110,9 +115,6 @@ if(CITROGX_HOST_TESTS)
     add_test(NAME doom_materials COMMAND doom_materials)
     add_test(NAME shaders COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/shaders.py")
 
-    # The picture tests need picasso from devkitPro to assemble the vertex programs.
-    find_program(CITROGX_PICASSO picasso
-        HINTS "$ENV{DEVKITPRO}/tools/bin" "$ENV{HOME}/devkitpro/tools/bin" /opt/devkitpro/tools/bin)
     if(CITROGX_PICASSO)
         add_subdirectory(host)
         add_executable(pictures tests/pictures.cpp)
