@@ -91,4 +91,9 @@ Registers, formats, functions and words.
 | G | [Words](g-words.md) | One word has one meaning in this book. |
 | H | [Sources](h-sources.md) | These are the documents, talks and projects that helped to make this book. |
 
+### Light and shadow helpers
+
+[Prepare normals and directional light](../normals.md) for painted or jointed meshes.
+[Keep directional shadows stable](../shadows.md) covers caster bounds, two-pass blending and the optional ETC1 mip guard. Hold B in the cube example to check a blend with generated textures.
+
 [Credits](z-credits.md)

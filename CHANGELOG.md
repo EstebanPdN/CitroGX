@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Blend two shadow resolutions on opaque receivers and keep off-camera casters in the light window.
+- Generate normals across draw matrices and approximate a directional light around a local origin.
+- Limit the last level of tall ETC1 textures with the optional ImageGuardMip flag.
+- Recompile callers for Surface::blendAlpha. Native asset format 3 stays unchanged.
+
 - Add [CitroGX::DS](docs/ds.md) for ARM11 arithmetic and PCM mixing, layers, lighting, projection and PICA200 submission to both screens.
 - Prepare DS models, textures, controls, sequences and PICA vertex uploads at build time. Include synthetic cases for each module.
 

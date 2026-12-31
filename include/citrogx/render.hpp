@@ -54,6 +54,7 @@ struct Surface {
     Marks marks{};
     std::uint8_t mark{};      // Bit index 0 to 7, or the full byte for Marks::Number.
     std::uint16_t reserved{}; // Bit n bypasses the space transform for unit n.
+    std::uint8_t blendAlpha = 0; // Constant alpha for the blend unit. Independent of texture alpha.
 };
 static_assert(sizeof(Matrix) == 48);
 

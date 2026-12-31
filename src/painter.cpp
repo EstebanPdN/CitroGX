@@ -2,6 +2,7 @@
 #include "painter_parts.hpp"
 #include "matrix.hpp"
 #include "citrogx/hand.hpp"
+#include "citrogx/mip_range.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -36,7 +37,7 @@ void Painter::start(u32 rgba) {
     w.run(reg::AlphaTest, tests, 4);
     w.one(reg::FaceCulling, cull_ = 0);
     w.one(reg::GasDepthFunction, 0, 8);
-    w.one(reg::BlendColor, 0);
+    w.one(reg::BlendColor, blendColor_ = 0);
     w.one(reg::BlendFunction, blend_ = kNoBlend);
     w.one(reg::LogicOperation, logic_ = 0);
     w.one(reg::ColorOperation, operation_ = kBlending, 7);
