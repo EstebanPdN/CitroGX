@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compile a fixed GZDoom package into native functions for ZScript, DECORATE and compact ACS. Check coverage and the linked ARM executable against the [operation inventory](docs/doom/operations.md).
+- Use [Doom materials and map passes](docs/doom/README.md) for masked sprites, fog, HUDs and cell-aligned maps.
+- Exercise native branches, rejected inputs and delayed ACS continuations with synthetic test data.
+
 - Draw into a 128 × 128 RGBA8 layer, then reuse the result at integer scales.
 - Update a range of rows in a 256 × 512 interface texture with the GPU transfer unit.
 - Clamp a backwards clock sample to zero when checking GPU timeouts across cores.

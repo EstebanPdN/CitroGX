@@ -28,8 +28,11 @@ python3 -IB tests/examples.py build/tests/host
 | `contracts` | Memory of a step, matrices, texture formats and register words |
 | `shaders` | The paths through the vertex programs, and programs with a fault |
 | `pictures` | Pixels of pictures from the software PICA200 |
+| `doom_materials` | PICA200 state for the world, sprites and interface |
+| `doom_converters` | Generation, relocation, rejected inputs and the ARM link contract |
+| `doom_native` | Generated branches, matching, delay and resume |
 
-GitHub runs all three test groups, the four host examples and the 3DS build on each push and pull request.
+GitHub runs these test groups, the four host examples and the 3DS build on each push and pull request.
 
 Write a picture test for each fault that a player can see. Remove the correction and check that the test fails. Restore the correction and check that the test passes.
 
@@ -42,6 +45,16 @@ All three transparent holes must stay green. The visible background stays
 blue. The test also compares the complete LCD captures before and after
 the private step. It checks a small layer at 1× and 2× and checks an
 interface texture across two partial updates. The last line must say PASS.
+
+## Check native Doom scripts
+
+The same device build produces `doom_native.3dsx`. Open it in Azahar.
+Both branches must produce their expected value. A changed jump, a
+changed object and an invalid resume offset must fail. A valid delay must
+resume and terminate. The program prints PASS when all checks succeed.
+Use [the integration guide](docs/doom/README.md) to test a port separately.
+Keep new cases reproducible with synthetic inputs. Leave generated game code
+and local layout files out of a pull request.
 
 ## Examine a change of the pictures
 

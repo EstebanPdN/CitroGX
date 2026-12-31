@@ -72,6 +72,8 @@ Real frames, one draw at a time.
 | 35 | [A stronger sun](35-stronger-sun.md) | The Wind Waker port has a second look for the New Nintendo 3DS: the HD mode. |
 | 36 | [Faults and their causes](36-failures.md) | The port of Twilight Princess had 31 faults that a player can see. |
 
+[Doom integration guide](../doom/README.md) · [Native operation inventory](../doom/operations.md)
+
 ## Appendices. Reference
 
 Registers, formats, functions and words.
