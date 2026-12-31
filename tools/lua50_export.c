@@ -16,6 +16,10 @@
 #error "Use the Lua 5.0 instruction and register layout"
 #endif
 
+#if POS_A != 24 || POS_B != 15 || POS_C != 6 || MAXUPVALUES != 32 || LFIELDS_PER_FLUSH != 32
+#error "Unexpected Lua 5.0 register, upvalue or list field layout"
+#endif
+
 static int separator;
 static void emit(const Proto* p, int data) {
     if (separator++) putchar(',');
@@ -50,14 +54,29 @@ int main(int argc, char** argv) {
         return 2;
     }
     FILE* f = fopen(argv[1], "rb");
-    if (!f || fseek(f, 0, SEEK_END)) return 2;
+    if (!f) return 2;
+    if (fseek(f, 0, SEEK_END)) {
+        fclose(f);
+        return 2;
+    }
     long size = ftell(f);
-    if (size <= 0 || size > 64 * 1024 * 1024 || fseek(f, 0, SEEK_SET)) return 2;
-    char* text = malloc((size_t)size);
-    if (!text || fread(text, 1, (size_t)size, f) != (size_t)size || text[0] == 27) return 2;
+    if (size < 0 || size > 64 * 1024 * 1024 || fseek(f, 0, SEEK_SET)) {
+        fclose(f);
+        return 2;
+    }
+    char* text = malloc((size_t)size + 1);
+    if (!text || fread(text, 1, (size_t)size, f) != (size_t)size || (size && text[0] == 27)) {
+        free(text);
+        fclose(f);
+        return 2;
+    }
+    text[size] = 0;
     fclose(f);
     lua_State* L = lua_open();
-    if (!L) return 2;
+    if (!L) {
+        free(text);
+        return 2;
+    }
     int failed = luaL_loadbuffer(L, text, (size_t)size, argv[1]);
     free(text);
     if (failed) {

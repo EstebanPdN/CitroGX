@@ -76,7 +76,7 @@ constants.
 
 | Index | Field | Meaning |
 | --- | --- | --- |
-| 0 | nups | Number of captured upvalues. Must be zero |
+| 0 | nups | Captured upvalue count from 0 to 32. Use zero for a root |
 | 1 | params | Number of fixed parameters |
 | 2 | vararg | 0 or 1 |
 | 3 | stack | Register count, from 1 to 250 |
@@ -116,7 +116,8 @@ assert len(ordered) == 1 and body_ids[shape] == 0
 
 - `compile_shapes(shapes)` returns the C++ source string and ordered unique tuples.
 - `emit(shapes)` returns just the C++ source string.
-- `lower(index, shape)` emits a single function definition with a nonnegative index.
+- `lower(index, shape, child_upvalues)` emits a single definition. Pass each direct
+  child's upvalue count in slot order. The default assumes zero for every child.
 - `fingerprint(words)` gives a 32-bit lookup key. Always compare all seven fields
   and every word to distinguish shapes with the same key.
 
@@ -144,35 +145,117 @@ that index if a helper needs source locations or can suspend. The remaining
 arguments follow the table. An RK operand is a nonnegative register index
 or a negative value `-(constant_index + 1)`.
 
-| Operations | Remaining arguments and behavior |
-| --- | --- |
-| MOVE, LOADNIL, LOADBOOL | A, B. The generator emits the skip for LOADBOOL |
-| LOADK, GETGLOBAL, SETGLOBAL, CLOSURE | A, Bx. Resolve Bx in the current constant or child pool |
-| GETTABLE | A, register B, RK C |
-| SETTABLE, ADD, SUB, MUL, DIV | A, RK B, RK C |
-| NEWTABLE | A, B, C using the original allocation hints |
-| SETLIST | A, starting offset, number of array values |
-| EQ, LT, LE | A, RK B, RK C. Return true to take the following jump |
-| TEST | A, register B, C. Copy B to A on the taken branch |
-| FORLOOP | A. Update the loop index and return true to repeat |
-| JMP | Call `aoStep` with the first two arguments only |
-| CALL, TAILCALL | A, B, C minus one. Return false to continue, or true to return `frame.action` |
-| RETURN | A, B. Return the application's completion status |
+### Portable frame utilities
 
-Use helper names such as `aoLOADK` and `aoCALL`. Preserve the Lua convention
-for variable-length argument and result lists. A call with B equal to zero
-uses the current top of the stack. A result count of minus one requests all
-results. Restore the caller's registers before resuming at the saved index.
-A jump into any other location returns `AO_BAD_PC`.
+The optional C++20 header [lua50.hpp](../include/citrogx/lua50.hpp) supplies
+`citrogx::lua50::Entry<AoFrame>` for `AoEntry`. Call `find<AoFrame>` with
+the generated `aoEntries`, `aoPattern` and a `Shape` built from the six
+metadata fields and a span of words. It checks the table bounds and matches
+the full record. A null pointer indicates a miss. Use `index(source)` to
+decode a signed operand after selecting its register or constant pool.
+
+Use one `Cell<T>` per shared local variable. Call `bind(slot)` when capturing
+a register and again after relocating its stack. Give each closure that
+captures the same variable a reference to the same cell. `close()` saves the
+value and releases the stack reference. The application owns the cells and
+must keep them alive until the last closure releases them.
+
+### Closure layout
+
+Pass one or more complete trees in preorder to `compile_shapes`. Each parent
+precedes all its children in slot order. The compiler resolves direct children
+before it merges duplicate bodies. If two identical parent shapes have different
+child capture counts, put those trees in separate banks. The generator rejects
+such a conflict because the two shapes have the same lookup key and words.
+
+A `CLOSURE` with N captures consumes the next N words. These words describe
+bindings. The compiler keeps their positions for debugging and rejects branches
+into them. A `MOVE` descriptor captures local register B by reference, encoded
+as B. A `GETUPVAL` descriptor reuses parent upvalue B, encoded as `-1-B`.
+The capture-aware overload of `aoCLOSURE` receives a pointer to that constant
+array and its count. The zero-capture overload keeps its original signature.
+
+### Operation reference
+
+The generator lowers all 35 Lua 5.0 instructions. The adapter supplies the
+semantics in the last column, including the application's numeric types and
+metamethods. Prefix each operation with `ao` to get its helper name, except
+for `JMP`, which uses `aoStep`. The first arguments are the frame and the
+original PC plus one. R denotes a register, K a constant and U an upvalue.
+
+| ID | Instruction | Remaining arguments | Adapter behavior and limits |
+| --- | --- | --- | --- |
+| 0 | MOVE | A, B | Copy R(B) to R(A) |
+| 1 | LOADK | A, Bx | Copy K(Bx) to R(A) |
+| 2 | LOADBOOL | A, B | Store boolean B. Generated code skips the next word when C is set |
+| 3 | LOADNIL | A, B | Set R(A) through R(B) to nil, inclusive |
+| 4 | GETUPVAL | A, B | Read shared U(B) into R(A) |
+| 5 | GETGLOBAL | A, Bx | Read the environment entry named by K(Bx) |
+| 6 | GETTABLE | A, B, RK C | Read R(B) at key RK(C) into R(A) |
+| 7 | SETGLOBAL | A, Bx | Store R(A) under global name K(Bx) |
+| 8 | SETUPVAL | A, B | Write R(A) to the shared U(B) |
+| 9 | SETTABLE | A, RK B, RK C | Store RK(C) under key RK(B) in R(A) |
+| 10 | NEWTABLE | A, B, C | Allocate a table with Lua 5.0 encoded allocation hints B and C |
+| 11 | SELF | A, B, RK C | Save receiver R(B) in R(A+1) and read method RK(C) into R(A) |
+| 12 | ADD | A, RK B, RK C | Add operands |
+| 13 | SUB | A, RK B, RK C | Subtract C from B |
+| 14 | MUL | A, RK B, RK C | Multiply operands |
+| 15 | DIV | A, RK B, RK C | Divide B by C using the port's number format |
+| 16 | POW | A, RK B, RK C | Raise B to C using the configured power function or metamethod |
+| 17 | UNM | A, B | Negate R(B) |
+| 18 | NOT | A, B | Return true only for nil or false. Zero is true in Lua |
+| 19 | CONCAT | A, B, C | Concatenate R(B) through R(C) inclusive. At least two registers |
+| 20 | JMP | none | Record the step. Generated code branches by signed sBx |
+| 21 | EQ | A, RK B, RK C | Take the following jump if equality matches boolean A |
+| 22 | LT | A, RK B, RK C | Take the following jump if B less than C matches A |
+| 23 | LE | A, RK B, RK C | Take the following jump if B less than or equal to C matches A |
+| 24 | TEST | A, B, C | If the truth value of R(B) equals C, copy R(B) to R(A) and return true |
+| 25 | CALL | A, B, C−1 | Call R(A) with B−1 arguments, return C−1 results |
+| 26 | TAILCALL | A, B, C−1 | Reuse the current activation when entering the callee. Close its captured locals first |
+| 27 | RETURN | A, B | Return B−1 values from R(A), or all through top for B zero. Close captured locals |
+| 28 | FORLOOP | A | Test R(A) plus step R(A+2) against limit R(A+1). Store the new index and return true to repeat |
+| 29 | TFORLOOP | A, C+1 | Call R(A) with state and index, place C+1 results at R(A+2), return true if the first result is non-nil |
+| 30 | TFORPREP | A | For table iteration, move the table to R(A+1) and install the global next function at R(A). Generated code jumps to the loop check |
+| 31 | SETLIST | A, offset, count | Store count values starting at R(A+1) in table R(A), starting at key offset+1 |
+| 32 | SETLISTO | A, offset | Store the open call results through top in R(A), then restore the frame top |
+| 33 | CLOSE | A | Close all open upvalues from register A upwards |
+| 34 | CLOSURE | A, Bx, optional bindings and count | Instantiate direct child Bx and bind its shared cells before publishing the closure in R(A) |
+
+For comparisons, TEST and TFORLOOP, return true to take the paired jump.
+A false result skips the jump. TFORLOOP needs temporary space through R(A+C+5).
+Its iterator must complete synchronously. Both list instructions use offset
+`Bx & ~31`. SETLIST receives count `(Bx & 31) + 1`.
+
+CALL and TAILCALL with B zero use the current stack top. A result count of
+minus one requests all results. Return false to continue directly, or true
+to return `frame.action`. Restore the caller's registers before resuming at the
+saved next index. Entry zero starts a function. Only call continuations can
+resume. Other indices return `AO_BAD_PC`.
+
+## Exercise the additional operations
+
+The [flow fixture](../tests/lua50_flow.lua) uses three levels of closures, a
+generic loop and a table constructor with open results. Generate its include
+for the [C++ contract](../tests/lua50_flow.hpp) from the checked-in export.
+
+```sh
+python3 -IB tools/lua50_aot.py tests/lua50_flow.json --out build/lua50_flow.inc
+```
+
+The fixture adapter implements a deliberately small value domain. It squares
+small integers, concatenates two decimal digits and supplies a fixed iterator.
+A full port supplies its own coercions, metamethod dispatch, error propagation,
+garbage collection and value ownership.
 
 ## Check coverage
 
 Compile every root and nested prototype, including each build-time variant.
 Changing a literal can change operand indices even when the source text
 keeps its length. Fail the build if a required script or child is absent.
-The generator rejects unsupported operations, captured upvalues, invalid
-operand ranges, bad branch targets and missing returns. It checks structure.
-Use a trusted parser to establish types, valid stack use and child ownership.
+The generator checks opcode numbers, operand ranges, direct child counts,
+capture descriptors, open call consumers, branches and final returns. It
+does not prove termination, types, stack initialization or resource limits.
+Only generate code from trusted parser output.
 
 Run `python3 -IB tests/lua50_aot.py` to check input validation and reproducible
 output. On the target, compare script events, results and callback order with
