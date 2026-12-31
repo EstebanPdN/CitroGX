@@ -13,14 +13,22 @@ using s8 = int8_t;
 using s16 = int16_t;
 using u16 = uint16_t;
 using u32 = unsigned;
-static_assert(sizeof(u32)==4 && sizeof(float)==4);
+static_assert(sizeof(u32) == 4 && sizeof(float) == 4);
 inline constexpr unsigned AttributeSlots = 26;
 
-struct VtxAttr { u8 cnt, type, frac; };
+struct VtxAttr {
+    u8 cnt, type, frac;
+};
 
-struct TexGen { u8 func, src, normalize; u32 mtx, post; };
+struct TexGen {
+    u8 func, src, normalize;
+    u32 mtx, post;
+};
 
-struct ChanCtrl { u8 enable, amb_src, mat_src, diff, attn; u8 mask; };
+struct ChanCtrl {
+    u8 enable, amb_src, mat_src, diff, attn;
+    u8 mask;
+};
 
 struct LightObj {
     u32 pad[3];
@@ -38,7 +46,9 @@ struct TevStage {
     u8 material;
 };
 
-struct IndOrder { u8 coord, map, scale_s, scale_t; };
+struct IndOrder {
+    u8 coord, map, scale_s, scale_t;
+};
 
 struct GTexObj {
     u8 wrap_s, wrap_t, min_filter, mag_filter;
@@ -53,7 +63,13 @@ struct GTexObj {
 };
 static_assert(sizeof(GTexObj) == 32);
 
-struct GTlutObj { u32 lut; u16 count; u8 format; u8 pad; u32 pad2; };
+struct GTlutObj {
+    u32 lut;
+    u16 count;
+    u8 format;
+    u8 pad;
+    u32 pad2;
+};
 static_assert(sizeof(GTlutObj) == 12);
 
 struct State {
@@ -112,78 +128,107 @@ static_assert(sizeof(TevStage) == 32);
 static_assert(offsetof(GTexObj, format) == 20);
 
 // Source attribute NBT shares the normal slot. A missing source uses 0xff.
-constexpr unsigned attribute(unsigned slot) { return slot == 25 ? 10 : slot; }
-constexpr VtxAttr vertexFormat(unsigned count, unsigned type, unsigned fraction) {
-    return {u8(count),u8(type),u8(fraction & 31)};
+constexpr unsigned attribute(unsigned slot) {
+    return slot == 25 ? 10 : slot;
 }
-constexpr TexGen generator(unsigned function,unsigned source,unsigned matrix,bool normalize,unsigned post) {
-    return {u8(function),u8(source),u8(normalize),matrix,post};
+constexpr VtxAttr vertexFormat(unsigned count, unsigned type, unsigned fraction) {
+    return {u8(count), u8(type), u8(fraction & 31)};
+}
+constexpr TexGen generator(unsigned function, unsigned source, unsigned matrix, bool normalize,
+                           unsigned post) {
+    return {u8(function), u8(source), u8(normalize), matrix, post};
 }
 
-constexpr ChanCtrl channel(bool enable,bool ambient,bool material,unsigned lights,
-                           unsigned diffuse,unsigned attenuation) {
-    return {u8(enable),u8(ambient),u8(material),u8(attenuation ? diffuse : 0),
-            u8(attenuation),u8(lights)};
+constexpr ChanCtrl channel(bool enable, bool ambient, bool material, unsigned lights, unsigned diffuse,
+                           unsigned attenuation) {
+    return {u8(enable),      u8(ambient), u8(material), u8(attenuation ? diffuse : 0),
+            u8(attenuation), u8(lights)};
 }
 constexpr bool setChannel(ChanCtrl (&dest)[4], unsigned slot, ChanCtrl value) {
-    if (slot >= 6) return false;
-    if (slot < 4) dest[slot] = value;
-    else dest[slot-4] = dest[slot-2] = value;
+    if (slot >= 6) {
+        return false;
+    }
+    if (slot < 4) {
+        dest[slot] = value;
+    } else {
+        dest[slot - 4] = dest[slot - 2] = value;
+    }
     return true;
 }
 
 constexpr u8 preset(const TevStage& t) {
-    return materialId(color(tuple(t.ca,t.cb,t.cc,t.cd)), alpha(tuple(t.aa,t.ab,t.ac,t.ad)));
+    return materialId(color(tuple(t.ca, t.cb, t.cc, t.cd)), alpha(tuple(t.aa, t.ab, t.ac, t.ad)));
 }
 constexpr void direct(TevStage& t) {
     t.ind_stage = 255;
     t.ind_fmt = t.ind_bias = t.ind_mtx = t.ind_wrap_s = t.ind_wrap_t = 0;
 }
-constexpr void warp(TevStage& t,u8 index,bool signedOffset,bool replace,u8 matrix) {
+constexpr void warp(TevStage& t, u8 index, bool signedOffset, bool replace, u8 matrix) {
     t.ind_stage = index;
     t.ind_fmt = 0;
     t.ind_bias = signedOffset ? 7 : 0;
     t.ind_mtx = matrix;
     t.ind_wrap_s = t.ind_wrap_t = replace ? 6 : 0;
 }
-constexpr void order(TevStage& t,unsigned coord,unsigned map,unsigned chan) {
-    t.coord=u8(coord);
-    t.map=(map & 256) ? 255 : u8(map);
-    t.chan=u8(chan);
+constexpr void order(TevStage& t, unsigned coord, unsigned map, unsigned chan) {
+    t.coord = u8(coord);
+    t.map = (map & 256) ? 255 : u8(map);
+    t.chan = u8(chan);
 }
 
 // Caller supplies already resolved host-side matrices. Reject out-of-range
 // rows before changing any part of the destination, including the final row.
 template <size_t N>
-inline bool loadRows(float (&dst)[N], unsigned row, const float* source,
-                     unsigned rows, unsigned columns = 4) {
-    if (!source || !rows || (columns != 3 && columns != 4) ||
-        row >= N/columns || rows > N/columns-row) return false;
-    memmove(dst+row*columns,source,rows*columns*sizeof(float));
+inline bool loadRows(float (&dst)[N], unsigned row, const float* source, unsigned rows,
+                     unsigned columns = 4) {
+    if (!source || !rows || (columns != 3 && columns != 4) || row >= N / columns ||
+        rows > N / columns - row) {
+        return false;
+    }
+    memmove(dst + row * columns, source, rows * columns * sizeof(float));
     return true;
 }
 
-constexpr u8 defaultFilter[7]{0,0,21,22,21,0,0};
+constexpr u8 defaultFilter[7]{0, 0, 21, 22, 21, 0, 0};
 constexpr void clear(State& s, const u8 (&color)[4], unsigned depth) {
-    for (unsigned i=0; i<4; ++i) s.clear_color[i]=color[i];
+    for (unsigned i = 0; i < 4; ++i) {
+        s.clear_color[i] = color[i];
+    }
     s.clear_z = depth & 0xffffff;
 }
 constexpr void filter(State& s, const u8* weights) {
-    for (unsigned i=0;i<7;++i) s.vfilter[i]=weights ? weights[i] : defaultFilter[i];
+    for (unsigned i = 0; i < 7; ++i) {
+        s.vfilter[i] = weights ? weights[i] : defaultFilter[i];
+    }
 }
-constexpr void copySource(State& s,unsigned x,unsigned y,unsigned width,unsigned height) {
-    s.copy_src[0]=u16(x); s.copy_src[1]=u16(y);
-    s.copy_src[2]=u16(width); s.copy_src[3]=u16(height);
+constexpr void copySource(State& s, unsigned x, unsigned y, unsigned width, unsigned height) {
+    s.copy_src[0] = u16(x);
+    s.copy_src[1] = u16(y);
+    s.copy_src[2] = u16(width);
+    s.copy_src[3] = u16(height);
 }
-constexpr void copyDestination(State& s,unsigned width,unsigned height) {
-    s.copy_dst[0]=u16(width); s.copy_dst[1]=u16(height);
+constexpr void copyDestination(State& s, unsigned width, unsigned height) {
+    s.copy_dst[0] = u16(width);
+    s.copy_dst[1] = u16(height);
 }
-constexpr void viewport(State& s,float x,float y,float w,float h,float nearZ,float farZ) {
-    s.vp[0]=x; s.vp[1]=y; s.vp[2]=w; s.vp[3]=h; s.vp[4]=nearZ; s.vp[5]=farZ;
+constexpr void viewport(State& s, float x, float y, float w, float h, float nearZ, float farZ) {
+    s.vp[0] = x;
+    s.vp[1] = y;
+    s.vp[2] = w;
+    s.vp[3] = h;
+    s.vp[4] = nearZ;
+    s.vp[5] = farZ;
 }
-constexpr void scissor(State& s,unsigned x,unsigned y,unsigned w,unsigned h) {
-    s.scissor[0]=x; s.scissor[1]=y; s.scissor[2]=w; s.scissor[3]=h;
+constexpr void scissor(State& s, unsigned x, unsigned y, unsigned w, unsigned h) {
+    s.scissor[0] = x;
+    s.scissor[1] = y;
+    s.scissor[2] = w;
+    s.scissor[3] = h;
 }
-constexpr void token(State& s,unsigned id) { s.draw_token=u16(id); }
-constexpr u16 token(const State& s) { return s.draw_token; }
+constexpr void token(State& s, unsigned id) {
+    s.draw_token = u16(id);
+}
+constexpr u16 token(const State& s) {
+    return s.draw_token;
+}
 } // namespace citrogx::gx::state
