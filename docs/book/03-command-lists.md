@@ -144,6 +144,12 @@ An integer mixer can truncate a weighted sum where the normalized target rounds 
 
 Build the 3DS example with `cmake --build build-3ds --target canvas_3dsx`. The [example](../../examples/canvas/main.cpp) makes all its inputs in memory and checks 21,504 pixel values. The lower screen reports UV, scissor, stencil, depth, ABGR and blend results. Press A to repeat or START to exit.
 
+## Apply the canvas to a GBA port
+
+The [equivalence guide](../gba.md) connects background tiles, object records, scanline changes and blend registers to native draw calls. It explains how to keep a shared tile until all its layers release it and how to split a picture before the command budget runs out. The [flow guide](../gba-flow.md) covers the CPU side of the port.
+
+Run [GBA native](../../examples/gba/main.cpp) on the console or in Azahar. Check the four quadrants on the top screen and the result rows on the bottom. All 128 × 128 pixels have an independent expected value.
+
 <!-- navigation -->
 
 ---

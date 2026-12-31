@@ -34,6 +34,10 @@ This is one frame of *Twilight Princess* in its 3DS port, where the renderer sta
 
 Ports that already batch 2D tiles and sprites can use the [Canvas C API](include/citrogx/canvas.h). Read [how to record a frame](docs/book/03-command-lists.md#a-canvas-for-indexed-2d-draws) or run the [pixel checks](examples/canvas/main.cpp) in `canvas.3dsx`.
 
+### Porting from Game Boy Advance
+
+The [GBA equivalence guide](docs/gba.md) maps each operation to a build tool, an ARM11 helper or a PICA200 pass. Use [`<citrogx/gba.h>`](include/citrogx/gba.h) from C11 or C++20. Compile branches and callbacks [ahead of time](docs/gba-flow.md). The [GBA example](examples/gba/main.cpp) builds its own tiles and checks 16,384 pixels on the 3DS.
+
 ## What it does
 
 <table>
@@ -77,6 +81,11 @@ The PICA200 has no programmable pixel shaders. The book shows how to make each e
 ## Examples
 
 The examples generate all shapes and textures. You need no game files.
+
+| 3DS pixel checks | What to look for |
+| --- | --- |
+| [Canvas](examples/canvas/main.cpp) | UVs, clip edges, depth, stencil, channel conversion and blending |
+| [GBA native](examples/gba/main.cpp) | Reversed tiles, a transparent window mask, sprite overlap and alternating blend targets |
 
 <table>
   <tr>
@@ -140,11 +149,9 @@ Call `gx::start()` once. If it returns `true`, call `triangle()` in the main loo
 
 1. Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the 3DS tools. Make sure that `DEVKITPRO` gives its folder.
 2. Install CMake 3.21, Ninja and Python 3.9, or later versions.
-3. Build the library and the examples:
+3. From the root of this checkout, build the library and examples. The Canvas and GBA examples require this source revision. The original v1.0 archive predates both.
 
 ```sh
-git clone --branch v1.0 https://github.com/EstebanPdN/CitroGX.git
-cd CitroGX
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/3DS.cmake"
 cmake --build build
@@ -175,6 +182,8 @@ target_link_libraries(port PRIVATE CitroGX::CitroGX)
 
 | Header | Use |
 | :--- | :--- |
+| [gba.h](include/citrogx/gba.h) | Use the optional [GBA helpers](docs/gba.md) |
+| [canvas.h](include/citrogx/canvas.h) | Submit native 2D meshes and transfer either LCD |
 | [render.hpp](include/citrogx/render.hpp) | Record steps, cameras, meshes, batches and copies of the screen |
 | [hand.hpp](include/citrogx/hand.hpp) | Write a material in C++ |
 | [post.hpp](include/citrogx/post.hpp) | Add bloom, ambient occlusion and light above white |
@@ -209,7 +218,7 @@ The book shows how the 3DS draws a picture. It breaks down real frames from two 
 | [include/citrogx](include/citrogx) | The public headers |
 | [src](src) | The engine and its vertex programs |
 | [host](host) | The software PICA200 and the computer build |
-| [examples](examples) | Four programs. `scenes` has their shapes, textures and scenes |
+| [examples](examples) | Four scene examples and two 3DS pixel checks |
 | [tests](tests) | Tests of the formats, the vertex programs and the pictures |
 | [docs/book](docs/book) | The source of the book |
 
