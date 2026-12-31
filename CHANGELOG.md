@@ -1,5 +1,12 @@
 # Changes
 
+## Unreleased
+
+- Clamp a backwards clock sample to zero when checking GPU timeouts across cores.
+- Add the optional `CITROGX_SHORT_QUEUE` build setting. Two command lists save 1,280 KiB of linear memory.
+- Submit a single offscreen picture with `endOffscreenStep()` to read a menu without displaying it.
+- Set a blend color or alpha per surface. Rebuild clients for the new `Surface` size. The model file format is unchanged.
+
 ## [1.0](https://github.com/EstebanPdN/CitroGX/releases/tag/v1.0) - 2026-12-28
 
 First public release. This edition replaces the original two-example build of 1.0 (`7ea3240`).

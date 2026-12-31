@@ -59,6 +59,10 @@ add_library(citrogx STATIC
     "${shader_dir}/scene_paths.inc"
 )
 add_library(CitroGX::CitroGX ALIAS citrogx)
+option(CITROGX_SHORT_QUEUE "Reserve two command lists instead of four" OFF)
+if(CITROGX_SHORT_QUEUE)
+    target_compile_definitions(citrogx PRIVATE CITROGX_SHORT_QUEUE=1)
+endif()
 target_compile_features(citrogx PUBLIC cxx_std_20)
 target_include_directories(citrogx PUBLIC include PRIVATE "${shader_dir}")
 target_compile_options(citrogx PRIVATE -Wall -Wextra
@@ -81,4 +85,11 @@ if(CITROGX_EXAMPLE)
         target_link_libraries(${example} PRIVATE scenes)
         ctr_create_3dsx(${example} NOSMDH)
     endforeach()
+endif()
+
+option(CITROGX_DEVICE_TESTS "Build the on-device regression checks" OFF)
+if(CITROGX_DEVICE_TESTS)
+    add_executable(offscreen tests/offscreen.cpp)
+    target_link_libraries(offscreen PRIVATE CitroGX::CitroGX)
+    ctr_create_3dsx(offscreen NOSMDH)
 endif()

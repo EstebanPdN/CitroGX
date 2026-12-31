@@ -36,6 +36,7 @@ struct Job {
     u32 readBytes{};
     const u32* audit{};
     bool intermediate{};
+    bool offscreen{};
     float buildMs{};
 };
 
@@ -103,6 +104,13 @@ unsigned gNoted;
 void note(const char* what, unsigned number) {
     gNotes[gNoted++ % std::size(gNotes)] = {svcGetSystemTick(), what, number};
 }
+
+// An interrupt or waiter can sample a different core just before its clock
+// catches up. Unsigned subtraction would report a multi-year GPU stall.
+constexpr u64 elapsed(u64 now, u64 start) {
+    return now >= start ? now - start : 0;
+}
+static_assert(elapsed(99, 100) == 0 && elapsed(100, 100) == 0 && elapsed(201, 100) == 101);
 
 float milliseconds(u64 ticks) {
     return float(double(ticks) / kTicksPerMs);
@@ -195,7 +203,7 @@ void onInterrupt(void* event) {
         gWaiting &= u8(~bit);
         if (!gWaiting) {
             const Job& j = gJobs[gTail % std::size(gJobs)];
-            const float ms = milliseconds(svcGetSystemTick() - gStarted);
+            const float ms = milliseconds(elapsed(svcGetSystemTick(), gStarted));
             gJobTime = ms;
             switch (j.kind) {
             case JobKind::Copy:
@@ -210,6 +218,9 @@ void onInterrupt(void* event) {
                     break;
                 }
                 answerAll(j.firstQuestion, j.questions);
+                if (j.offscreen) {
+                    gListTime = gCopyTime = 0;
+                }
                 gListsDone = j.picture + 1;
                 for (LightEvent& e : gListEvent) {
                     LightEvent_Signal(&e);
@@ -311,14 +322,14 @@ void reportStall() {
     for (unsigned i = gNoted > std::size(gNotes) ? gNoted - std::size(gNotes) : 0; i < gNoted; ++i) {
         const Note& x = gNotes[i % std::size(gNotes)];
         std::snprintf(line, sizeof line, "  %9.3f ms ago: %s %x\n",
-                      milliseconds(svcGetSystemTick() - x.tick), x.what, x.number);
+                      milliseconds(elapsed(svcGetSystemTick(), x.tick)), x.what, x.number);
         gReport(line);
     }
 }
 
 // Complete the report before either waiter observes the timeout.
 void checkStallLocked() {
-    if (gStalled || (!gWaiting && !gStarved) || milliseconds(svcGetSystemTick() - gStarted) <= 4000) {
+    if (gStalled || (!gWaiting && !gStarved) || milliseconds(elapsed(svcGetSystemTick(), gStarted)) <= 4000) {
         return;
     }
     reportStall();
@@ -461,7 +472,7 @@ void stop() {
     }
     bool timedOut = false;
     while (!gStalled && (gTail != gHead || gPending >= 0 || gReadyCount)) {
-        if (milliseconds(svcGetSystemTick() - startTick) > 4000) {
+        if (milliseconds(elapsed(svcGetSystemTick(), startTick)) > 4000) {
             timedOut = true;
             stallLocked();
             break;
@@ -641,7 +652,7 @@ bool validFrame(const Load* loads, unsigned loadCount, const Part* parts, unsign
 } // namespace
 
 void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part* parts, unsigned count,
-            unsigned firstQuestion, unsigned questions, float buildMs, bool intermediate) {
+            unsigned firstQuestion, unsigned questions, float buildMs, bool intermediate, bool offscreen) {
     LightLock_Lock(&gLock);
     if (!gActive || gStalled) {
         LightLock_Unlock(&gLock);
@@ -675,13 +686,17 @@ void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part*
     }
     for (unsigned i = 0; i < count; ++i) {
         addList(picture, parts[i].words, parts[i].count, i + 1 == count, firstQuestion, questions);
-        gJobs[(gHead - 1) % std::size(gJobs)].audit = parts[i].audit;
+        Job& list = gJobs[(gHead - 1) % std::size(gJobs)];
+        list.audit = parts[i].audit;
+        list.offscreen = offscreen;
         addCopy(picture, parts[i]);
     }
-    addTransfer(picture);
-    Job& transfer = gJobs[(gHead - 1) % std::size(gJobs)];
-    transfer.buildMs = buildMs;
-    transfer.intermediate = intermediate;
+    if (!offscreen) {
+        addTransfer(picture);
+        Job& transfer = gJobs[(gHead - 1) % std::size(gJobs)];
+        transfer.buildMs = buildMs;
+        transfer.intermediate = intermediate;
+    }
     kick();
     LightLock_Unlock(&gLock);
 }

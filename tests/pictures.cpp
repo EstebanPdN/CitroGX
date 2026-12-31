@@ -438,6 +438,34 @@ bool blendsReadTheScreen() {
     return true;
 }
 
+// The alpha test still reads the mask. Only the blend reads the constant.
+bool constantBlendChangesBetweenDraws() {
+    const auto p = host::draw([] {
+        using native::Factor;
+        pixelView();
+        rectangle(surface(kFlat, pixels(Opaque, NoDepth)), 0, 0, 100, 20, 0.5f, {0, 0, 255, 255});
+        auto ink = surface(kFlat, pixels({Factor::ConstantAlpha, Factor::OneMinusConstantAlpha},
+                                         NoDepth, native::Cull::None,
+                                         native::alphaWord(native::Compare::Greater, 0)));
+        ink.blendColor = 0x66000000;
+        rectangle(ink, 0, 0, 20, 20, 0.5f, {255, 0, 0, 255});
+        rectangle(ink, 20, 0, 20, 20, 0.5f, {255, 0, 0, 0});
+        ink.blendColor = 0xff000000;
+        rectangle(ink, 40, 0, 20, 20, 0.5f, {255, 0, 0, 1});
+        ink.blendColor = 0;
+        rectangle(ink, 60, 0, 20, 20, 0.5f, {255, 0, 0, 255});
+        ink.pixel = pixels({Factor::ConstantColor, Factor::OneMinusConstantColor}, NoDepth);
+        ink.blendColor = 0x00ff6633;
+        rectangle(ink, 80, 0, 20, 20, 0.5f, {255, 255, 0, 255});
+    });
+    CHECK(p && at(p, 10, 10) == (Rgba{102, 0, 153, 255}));
+    CHECK(at(p, 30, 10) == (Rgba{0, 0, 255, 255}));
+    CHECK(at(p, 50, 10) == (Rgba{255, 0, 0, 255}));
+    CHECK(at(p, 70, 10) == (Rgba{0, 0, 255, 255}));
+    CHECK(at(p, 90, 10) == (Rgba{51, 102, 0, 255}));
+    return true;
+}
+
 bool marksLimitLaterDraws() {
     const gx::Surface plain = surface(kFlat, pixels(Opaque, NoDepth));
     const auto p = host::draw([&] {
@@ -951,6 +979,7 @@ int main() {
     RUN(everyTextureFormatDecodes);
     RUN(nearSurfacesHideFarSurfaces);
     RUN(blendsReadTheScreen);
+    RUN(constantBlendChangesBetweenDraws);
     RUN(marksLimitLaterDraws);
     RUN(scissorAndClipKeepTheEdges);
     RUN(fogFollowsTheDistance);

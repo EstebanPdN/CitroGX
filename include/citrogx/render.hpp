@@ -53,6 +53,8 @@ struct Surface {
     Marks marks{};
     std::uint8_t mark{};      // Bit index 0 to 7, or the full byte for Marks::Number.
     std::uint16_t reserved{}; // Bit n bypasses the space transform for unit n.
+    // PICA blend constant in 0xAABBGGRR order. Independent of the alpha test and combiner colors.
+    std::uint32_t blendColor{};
 };
 static_assert(sizeof(Matrix) == 48);
 
@@ -150,6 +152,10 @@ bool stopped(); // True after the device detects a GPU stall.
 // Request zero to two pictures. Zero skips drawing. A pair starts with an intermediate picture.
 // Wait for step storage. If stopped() is true, do not record or submit.
 void beginStep(unsigned pictures = 2);
+// Submit a single-picture step without an LCD transfer. Record a readback before this call.
+// Returns false outside a step or for zero or two pictures, leaving the step unchanged.
+// Wait for drawn() before reading the result. Per-draw timing skips offscreen steps.
+bool endOffscreenStep();
 void endStep(); // Submit the current step to the worker.
 void finish();  // Wait for submitted lists to finish or stall. Check stopped() before reuse.
 

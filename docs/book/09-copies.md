@@ -109,6 +109,22 @@ Most of the scene has a high byte between 0 and 3, because depth is not linear. 
 > [!CAUTION]
 > Do not filter the bytes of a depth picture. Between two adjacent pixels, the low byte can go from 255 to 0, and the mean of the two is an incorrect distance. Use *nearest* for these textures.
 
+## Draw a menu in private
+
+Use `beginStep(1)` and record the draws. Add a readback with `readPicture()`
+for RGB565 or `keepPicture()` for a tiled RGBA8 texture. Save the value of
+`step()`. Call `endOffscreenStep()` and check for success. Wait for
+`waitDrawn(savedStep)` before you use the result.
+
+The worker submits the lists and copies. It skips the final transfer to the LCD.
+The previous LCD picture stays visible. The next visible step must draw the
+scene again because the private step uses the same render target.
+`awaitLatest()` waits for the last visible submission. Time measurements for
+visible pictures exclude private steps.
+
+The call rejects a step with zero or two pictures. Such a step stays open.
+Call `endStep()` to submit it normally. See [the device check](../../tests/offscreen.cpp).
+
 ## Test each copy on the console
 
 The port compared its copies with the targets, bit by bit, on a New Nintendo 3DS. Color and depth were the same in 35 of 35 pictures. The small copy differs from the mean of four pixels by 1.25 levels of 255 at most, because the filter rounds.

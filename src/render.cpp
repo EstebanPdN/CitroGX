@@ -22,7 +22,12 @@ namespace citrogx {
 namespace {
 
 // Keep the current record, the worker record and its previous pose.
-constexpr unsigned kSteps = 3, kLists = 4;
+constexpr unsigned kSteps = 3;
+#ifdef CITROGX_SHORT_QUEUE
+constexpr unsigned kLists = 2;
+#else
+constexpr unsigned kLists = 4;
+#endif
 constexpr std::size_t kStepBytes = 1536 * 1024, kListWords = 160 * 1024;
 constexpr double kTicksPerMs = 268111.856;
 
@@ -54,6 +59,7 @@ struct Views {
 Views gViews[2][unsigned(Slot::Count)];
 unsigned gStep;     // Current recording index.
 unsigned gPictures; // Include the open step.
+unsigned gLastDisplay; // End of the last submitted step with an LCD transfer.
 bool gInStep;
 const Surface* gKept;            // Last shallow copy in this step.
 const Zone* gZone;               // Null disables the mask.
@@ -286,7 +292,7 @@ void work(void*) {
             u32* memory = gListMemory + picture % kLists * kListWords;
             Words words(memory, memory + kListWords);
             const u64 start = svcGetSystemTick();
-            const bool slowly = gCostPictures;
+            const bool slowly = gCostPictures && !r.offscreen;
             if (slowly) {
                 painter.notes = gNotes =
                     static_cast<const Entry**>(std::calloc(Painter::kNotes, sizeof(Entry*)));
@@ -318,7 +324,7 @@ void work(void*) {
                 gCostPictures = gCostPictures - 1;
             } else {
                 device::submit(picture, gVideo->loads(), gVideo->loadCount(), gCount.part, gCount.parts,
-                               r.firstQuestion, last ? r.questions : 0, buildMs, !last);
+                               r.firstQuestion, last ? r.questions : 0, buildMs, !last, r.offscreen);
             }
         }
         gBuilt = n + 1;
@@ -430,7 +436,7 @@ bool start(void (*report)(const char*), bool post) {
             slot.count = 0;
         }
     }
-    gStep = gPictures = 0;
+    gStep = gPictures = gLastDisplay = 0;
     gBuilt = 0;
     gStop = false;
     gInStep = false;
@@ -497,7 +503,7 @@ bool captureBetween(std::uint8_t* rows) {
 }
 
 bool awaitLatest() {
-    const unsigned sent = gInStep ? record().firstPicture : gPictures;
+    const unsigned sent = gLastDisplay;
     if (!sent) {
         return false;
     }
@@ -587,11 +593,23 @@ void beginStep(unsigned pictures) {
     gInStep = true;
 }
 
+bool endOffscreenStep() {
+    if (!gInStep || record().pictures != 1) {
+        return false;
+    }
+    record().offscreen = true;
+    endStep();
+    return true;
+}
+
 void endStep() {
     if (!gInStep) {
         return;
     }
     gInStep = false;
+    if (record().pictures && !record().offscreen) {
+        gLastDisplay = gPictures;
+    }
     gLost += record().lost;
     ++gStep;
     LightSemaphore_Release(&gHanded, 1);

@@ -75,7 +75,7 @@ struct Load {
 constexpr unsigned kMostLoads = 12;
 void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part* parts, unsigned count,
             unsigned firstQuestion = 0, unsigned questions = 0, float buildMs = 0,
-            bool intermediate = false);
+            bool intermediate = false, bool offscreen = false);
 
 // Run each draw separately. Subtract the empty list time from each result.
 bool submitSlowly(unsigned picture, const Load* loads, unsigned loadCount, const Part* parts,

@@ -204,6 +204,7 @@ void Painter::pixels(const Surface& s) {
     set(reg::AlphaTest, p.alphaTest, alphaTest_);
     set(reg::DepthColorMask, p.depth, depth_);
     // An opaque draw clears the alpha of the screen. In a silhouette, the shadow reads this alpha.
+    set(reg::BlendColor, s.blendColor, blendColor_);
     set(reg::BlendFunction, cellX_ >= 0 && p.blend == kCover ? kNoBlend : p.blend, blend_);
     set(reg::LogicOperation, p.logic, logic_);
     set(reg::ColorOperation, p.operation, operation_, 7);

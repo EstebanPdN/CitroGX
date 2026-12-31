@@ -96,6 +96,7 @@ public:
         lost = 0;
         clear = 0;
         questions = 0;
+        offscreen = false;
     }
     // Records grow from the low end, vertices for the GPU from the high end.
     void* bytes(std::size_t size) {
@@ -150,6 +151,7 @@ public:
     std::uint32_t clear{};
     unsigned lost{};
     unsigned firstPicture{}, pictures{};
+    bool offscreen{};
     unsigned firstQuestion{}, questions{}; // About the depth of the finished picture
 
 private:

@@ -33,6 +33,15 @@ GitHub runs all three test groups, the four host examples and the 3DS build on e
 
 Write a picture test for each fault that a player can see. Remove the correction and check that the test fails. Restore the correction and check that the test passes.
 
+## Check a private pass on 3DS
+
+Configure the 3DS build with `-DCITROGX_DEVICE_TESTS=ON`. Build and open
+`offscreen.3dsx` in Azahar or on the console. With opacity 102, 0 and 255,
+the RGB565 samples over green must be `64C0`, `07E0` and `F800`.
+All three transparent holes must stay green. The visible background stays
+blue. The test also compares the complete LCD captures before and after
+the private step.
+
 ## Examine a change of the pictures
 
 1. Use the same camera, pose and input for the two versions.
