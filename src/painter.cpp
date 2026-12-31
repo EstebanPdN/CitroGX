@@ -181,7 +181,7 @@ void Painter::clear(u32 rgba) {
 
 // Switch between the screen and a cell of the silhouette atlas. Return the last entry consumed.
 const Entry* Painter::silhouette(const SilhouetteEntry& e) {
-    const bool layer = e.number == kLayerCell;
+    const unsigned layer = e.number >= kLayerCell ? e.number - kLayerCell + 1 : 0;
     const bool small = layer || e.number < kSilhouettes;
     if (small && !first_) { // Reuse silhouettes from the first frame of this step.
         const Entry* last = &e;
@@ -196,13 +196,18 @@ const Entry* Painter::silhouette(const SilhouetteEntry& e) {
     }
     if (small != (cellX_ >= 0) || layer != layer_) {
         layer_ = layer;
-        drawTo(layer ? device::copyTarget(unsigned(Copy::Soft))
-                     : small ? device::silhouettes() : device::screen());
+        if (layer) {
+            auto target = device::copyTarget(unsigned(Copy::Soft));
+            target.height = kSilhouetteSize;
+            target.color += (layer - 1) * kSilhouetteSize * kSilhouetteSize * 4;
+            drawTo(target);
+        } else {
+            drawTo(small ? device::silhouettes() : device::screen());
+        }
     }
     if (small) {
         cellX_ = layer ? 0 : int(e.number & 1) * int(kSilhouetteSize);
-        cellY_ = layer ? int(device::copyTarget(unsigned(Copy::Soft)).height - kSilhouetteSize)
-                       : int(e.number >> 1) * int(kSilhouetteSize);
+        cellY_ = layer ? 0 : int(e.number >> 1) * int(kSilhouetteSize);
         window(0, 0, float(kSilhouetteSize), float(kSilhouetteSize));
         ScissorEntry whole{};
         whole.width = whole.height = kSilhouetteSize;
@@ -471,7 +476,7 @@ Count Painter::paint(const Record& record, bool halfway, bool first, Words& out)
     vertexPart_ = 0;
     ++stamp_;
     used_ = 0;
-    layer_ = false;
+    layer_ = 0;
     video_.begin();
     if (!out.room(fixed_.program.size() + kStartRoom + kFillRoom)) {
         count_.overflow = true;

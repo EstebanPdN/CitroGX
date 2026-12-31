@@ -297,12 +297,13 @@ void emptyPicture(const std::uint8_t (&rgba)[4]);
 std::uint32_t* planeRows(unsigned firstRow, unsigned rows);
 const native::Image* planeImage(); // Nearest filtering. (0,1) is the top left.
 
-// Borrow the first 128 x 128 texels of Copy::Soft as a nearest-filtered RGBA8 layer.
-// Use a single-picture step. Call picture() before sampling layerImage(). The top
-// left is (s=0, t=1). Use no depth or stencil. A new layer or Soft copy replaces it.
-// Set your own camera after picture(). Do not read the layer while drawing into it.
-bool beginLayer();
-const native::Image* layerImage();
+// Borrow either half of Copy::Soft as a 128 x 128 nearest-filtered RGBA8 layer.
+// Use slot 0 or 1 in a single-picture step. Call picture() before sampling
+// the completed layer. The top left is (s=0, t=1). Use no depth or stencil.
+// A soft copy replaces both slots. Set a new camera after picture().
+// You can sample one slot while writing the other.
+bool beginLayer(unsigned slot = 0);
+const native::Image* layerImage(unsigned slot = 0);
 
 // Select and clear a 128 x 128 cell by index. Draw without depth in cell coordinates.
 // Both pictures share the cells. Call picture() to restore the viewport and scissor.

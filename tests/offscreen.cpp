@@ -84,11 +84,29 @@ bool checkLayer(std::uint16_t* rgb) {
                        block(0, 64, 64, 0, 0, 255) && block(64, 64, 64, 255, 255, 255) &&
                        block(37, 41, 1, 255, 255, 0);
     gx::picture();
+    if (gx::beginLayer(2) || gx::layerImage(2) || !gx::beginLayer(1)) {
+        return false;
+    }
+    gx::flat(layer);
+    auto first = surface(sampled, pixels(Opaque, NoDepth));
+    first.image[0] = gx::layerImage(0);
+    auto* columns = gx::quads(gx::keepSurface(first), gx::eye(), 128);
+    if (!columns) {
+        return false;
+    }
+    for (int x = 0; x < 128; ++x, columns += 4) {
+        const float s = (x + .5f) / 128;
+        columns[0] = {float(x), 0, -.5f, s, 1, {}};
+        columns[1] = {float(x + 1), 0, -.5f, s, 1, {}};
+        columns[2] = {float(x + 1), 128, -.5f, s, 0, {}};
+        columns[3] = {float(x), 128, -.5f, s, 0, {}};
+    }
+    gx::picture();
     constexpr float screen[4][4]{{2 / 400.f, 0, 0, -1}, {0, -2 / 240.f, 0, 1},
                                  {0, 0, 1, 0}, {0, 0, 0, 1}};
     gx::flat(screen);
     auto paint = surface(sampled, pixels(Opaque, NoDepth));
-    paint.image[0] = gx::layerImage();
+    paint.image[0] = gx::layerImage(1);
     auto* stored = gx::keepSurface(paint);
     auto* v = stored ? gx::quads(stored, gx::eye(), 2) : nullptr;
     if (!drawn || !v || !paint.image[0]) {

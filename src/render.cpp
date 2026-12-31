@@ -131,8 +131,8 @@ void makeTargetQuads(Vertex* corner) {
 
 // Build the shared images, the quad indices and the vertex programs.
 bool makeFixed() {
-    constexpr unsigned kImages = 9 + device::kCopies + device::kGlows;
-    constexpr std::size_t kRecords = 512, kRamp = 256 * 8 * 2, kWhite = 8 * 8 * 2,
+    constexpr unsigned kImages = 10 + device::kCopies + device::kGlows;
+    constexpr std::size_t kRecords = 640, kRamp = 256 * 8 * 2, kWhite = 8 * 8 * 2,
                           kIndices = kQuads * 6 * 2;
     static_assert(kImages * sizeof(native::Image) <= kRecords);
     constexpr auto size = kRecords + kRamp + kWhite + kIndices + kTargetQuads * 4 * sizeof(Vertex);
@@ -192,7 +192,9 @@ bool makeFixed() {
     gFixed.copies[unsigned(Copy::Depth)] =
         image(PixelFormat::RGBA8, 8, 9, device::copyPlace(unsigned(Copy::Depth)), false);
     gFixed.plane = image(PixelFormat::RGBA8, 8, 9, device::copyPlace(unsigned(Copy::Sharp)), false);
-    gFixed.layer = image(PixelFormat::RGBA8, 7, 7, device::copyPlace(unsigned(Copy::Soft)), false);
+    auto* soft = static_cast<const u8*>(device::copyPlace(unsigned(Copy::Soft)));
+    gFixed.layer[0] = image(PixelFormat::RGBA8, 7, 7, soft, false);
+    gFixed.layer[1] = image(PixelFormat::RGBA8, 7, 7, soft ? soft + 128 * 128 * 4 : nullptr, false);
     gFixed.silhouettes = image(PixelFormat::RGBA4, 8, 9, device::silhouettePlace());
     gFixed.mist = image(PixelFormat::RGBA8, device::kMistX, device::kMistY, device::mistPlace());
     gFixed.color = image(PixelFormat::RGBA8, 8, 9, device::colorPlace());
@@ -1249,19 +1251,20 @@ const native::Image* planeImage() {
     return gFixed.plane;
 }
 
-bool beginLayer() {
-    if (!gInStep || record().pictures != 1 || !gFixed.layer) {
+bool beginLayer(unsigned slot) {
+    if (!gInStep || record().pictures != 1 ||
+        slot > 1 || !gFixed.layer[slot]) {
         return false;
     }
-    if (!silhouetteEntry(kLayerCell)) {
+    if (!silhouetteEntry(kLayerCell + slot)) {
         return false;
     }
     flat(kUpright);
     return true;
 }
 
-const native::Image* layerImage() {
-    return gFixed.layer;
+const native::Image* layerImage(unsigned slot) {
+    return slot < 2 ? gFixed.layer[slot] : nullptr;
 }
 
 void silhouette(unsigned number) {

@@ -783,7 +783,7 @@ bool layerKeepsOrientationAndEightBitChannels() {
     bool recorded = false;
     const auto p = host::draw([&] {
         pixelView();
-        if (!gx::beginLayer()) {
+        if (gx::beginLayer(2) || gx::layerImage(2) || !gx::beginLayer()) {
             return;
         }
         constexpr float projection[4][4]{{2 / 128.f, 0, 0, -1}, {0, -2 / 128.f, 0, 1},
@@ -794,9 +794,16 @@ bool layerKeepsOrientationAndEightBitChannels() {
         }
         rectangle(write, 37, 41, 1, 1, .5f, mark);
         gx::picture();
-        pixelView();
+        if (!gx::beginLayer(1)) {
+            return;
+        }
+        gx::flat(projection);
         auto read = surface(sample, pixels(Opaque, Opaque, NoDepth));
         read.image[0] = gx::layerImage();
+        rectangle(read, 0, 0, 128, 128, .5f, {}, 0, 1, 1, 0);
+        gx::picture();
+        pixelView();
+        read.image[0] = gx::layerImage(1);
         recorded = read.image[0] != nullptr;
         rectangle(read, 264, 8, 128, 128, .5f, {}, 0, 1, 1, 0);
         rectangle(read, 4, 8, 256, 224, .5f, {}, 0, 1, 1, .125f);

@@ -142,8 +142,11 @@ Only now bind `layerImage()` to a surface. The upper left texture coordinate
 is (0, 1) and the lower right is (1, 0). Nearest filtering gives each texel
 a 2 × 2 block of pixels when drawn at twice its size.
 
-The layer shares the first 128 × 128 texels of `Copy::Soft`. Finish reading
-the layer before the next soft copy or layer draw. The
+The two slots share `Copy::Soft`. A soft copy replaces both layers. To
+resample at texel centers without asking the CPU for pixels, draw into slot
+zero, call `picture()`, then call `beginLayer(1)` and draw columns with fixed
+*s* coordinates from `layerImage(0)`. Call `picture()` and draw rows from
+`layerImage(1)` with fixed *t* coordinates. Each slot holds 128 × 128 texels. The
 [device check](../../tests/offscreen.cpp) shows the full image at its native
 size and doubles the first 112 rows to fit the 240-pixel screen.
 
