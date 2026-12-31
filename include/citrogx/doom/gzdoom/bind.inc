@@ -15,7 +15,8 @@ int NativeReturn(VMFunction *func, VMValue *params, int numparams, VMReturn *ret
 {
 	auto *script = static_cast<VMScriptFunction *>(func);
 	// Preserve the engine's argument checks for calls outside the bound ABI.
-	if (numparams != script->NumArgs || numret < 0 || (numparams && !params) || (numret && !ret))
+	numret = citrogx::doom::resultCapacity(ret, numret);
+	if (numparams != script->NumArgs || numret < 0 || (numparams && !params))
 		ThrowAbortException(X_OTHER, "Invalid arguments for %s", func->PrintableName.GetChars());
 	VMCalls[0]++;
 	if (Kind == REGT_NIL || numret == 0) return 0;

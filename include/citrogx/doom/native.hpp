@@ -70,6 +70,12 @@ constexpr int findBody(const Body<Context> (&table)[N], const unsigned char (&op
     return -1;
 }
 
+// Older engine call sites may pass a positive result capacity but no
+// destination for a void or discarded result. Never write through null.
+constexpr int resultCapacity(const void* destination, int capacity) {
+    return destination || capacity < 0 ? capacity : 0;
+}
+
 // A simple return can bypass the normal frame setup when its result is an
 // argument in one register bank. Vector components must be consecutive in
 // both the register bank and the caller's argument list.

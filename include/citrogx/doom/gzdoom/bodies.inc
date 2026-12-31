@@ -43,7 +43,8 @@ int FindBody(const VMScriptFunction *script)
 int Run(VMFunction *func, VMValue *params, int numparams, VMReturn *ret, int numret)
 {
 	auto *script = static_cast<VMScriptFunction *>(func);
-	if (numparams != script->NumArgs || numret < 0 || (numparams && !params) || (numret && !ret))
+	numret = citrogx::doom::resultCapacity(ret, numret);
+	if (numparams != script->NumArgs || numret < 0 || (numparams && !params))
 		ThrowAbortException(X_OTHER, "Invalid arguments for %s", func->PrintableName.GetChars());
 	++VMCalls[0];
 	auto *f = GlobalVMStack.AllocFrame(script);
