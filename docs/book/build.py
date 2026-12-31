@@ -34,7 +34,7 @@ import blocks
 
 HERE = Path(__file__).parent
 ROOT = HERE.parents[1]
-TITLE = "CitroGX Engine 1.0. Developer manual"
+TITLE = "CitroGX Engine 1.1. Developer manual"
 LAST = "z"  # The tag of the last page, after the index.
 MOST_PAGES = 8
 THREE_LINES = 215  # Characters.
@@ -45,6 +45,33 @@ PARTS = [
     (33, "Part IV", "The games", "Real frames, one draw at a time."),
     ("a", "Appendices", "Reference", "Registers, formats, functions and words."),
 ]
+# The guides outside the PDF, below the part that they continue: chapter, name, page, subject.
+GUIDES = {
+    "Part I": [
+        ("3", "Ordered quads", "quads.md", "Sprites and text in the order of the game, once for each eye."),
+        ("3", "Tiles and sprites of SNES", "snes.md", "Each operation of the source console and its native replacement."),
+        ("3", "Nintendo DS", "../ds.md", "Two engines, two screens and their sound."),
+        ("3", "Game Boy Advance", "../gba.md", "Tiles, windows, blends and objects, with [compiled scripts](../gba-flow.md)."),
+        ("10", "Lua 5.0 on the 3DS", "../lua50-aot.md", "Compiled control flow and [callbacks](../lua50-host.md), when scripts use the time of the processor."),
+    ],
+    "Part II": [
+        ("11", "Choose a renderer", "../techniques.md", "Which renderer and which method agree with the data of a game."),
+        ("15", "Nintendo 64 models", "../../tools/n64/README.md", "Convert the lists of a game on a computer and draw them with `n64::draw()`."),
+        ("20", "Validation", "../validation.md", "What each test of version 1.1 checked, and what a console must still show."),
+    ],
+    "Part III": [
+        ("23", "Normals for painted meshes", "../normals.md", "Give directional light to a model that has only colors."),
+        ("25", "Stable directional shadows", "../shadows.md", "Bounds of the casters, two maps and the change between them."),
+    ],
+    "Part IV": [
+        ("34", "Doom", "../doom/README.md", "Walls, floors and sprites as native polygons."),
+    ],
+    "Appendices": [
+        ("D", "GX calls", "../gx.md", "The replacement of each function, with its [states](../gx-state.md) and [geometry](../gx-geometry.md)."),
+        ("D", "SNES operations", "snes-equivalents.md", "The full index, with the 44 destinations of the Super FX chip."),
+        ("D", "Doom operations", "../doom/operations.md", "The full index of the drawing functions."),
+    ],
+}
 FIGURE = re.compile(r"^\*Figure(?: \w+\.\d+)?\. ")
 TABLE = re.compile(r"^\*Table(?: \w+\.\d+)?\. ")
 IMAGE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)")
@@ -122,22 +149,31 @@ def navigate(files):
             file.write_text(text)
 
 
+def guides(part):
+    """List the guides that continue the chapters of a part."""
+    rows = "".join(f"| {chapter} | [{name}]({page}) | {subject} |\n" for chapter, name, page, subject in GUIDES[part[1]])
+    return f"\n| Continues | Guide | Subject |\n|---:|:---|:---|\n{rows}" if rows else ""
+
+
 def write_contents(files):
     """Write README.md: the parts, their chapters and the first sentence of each summary."""
     starts = {str(first): f"## {name}. {title_}\n\n{text}" for first, name, title_, text in PARTS}
     out = (
         '<p align="center">\n  <img src="../images/book.webp" width="100%" alt="The cover of the book and four pages">\n</p>\n\n'
         "# Developer manual\n\n**How the Nintendo 3DS draws a picture, and how to get more from it than its age suggests.**\n\n"
-        f"[Download the PDF]({PDF}) · [About this book](00-about.md) · [The repository](../../README.md)\n"
+        f"[Download the 1.0 PDF]({PDF}) · [About this book](00-about.md) · [The repository](../../README.md)\n"
     )
     for file in files:
         tag = file.stem.split("-")[0].lstrip("0")
         if tag in starts:
+            part = list(starts).index(tag)
+            out += guides(PARTS[part - 1]) if part else ""
             out += f"\n{starts[tag]}\n\n| | Chapter | Subject |\n|---:|:---|:---|\n"
         if tag and tag != LAST:
             summary = re.search(r"^\*\*(.+?)\*\*$", file.read_text(), re.M)[1]
             first = re.match(r".+?[.?](?= [A-Z]|$)", summary)[0]
             out += f"| {tag.upper()} | [{title(file)}]({file.name}) | {first} |\n"
+    out += guides(PARTS[-1])
     out += f"\n[Credits]({files[-1].name})\n"
     (HERE / "README.md").write_text(out)
 
@@ -516,9 +552,14 @@ def places(book):
 def main():
     draft = "--draft" in sys.argv
     names = [a for a in sys.argv[1:] if not a.startswith("--")]
-    output = Path(names[0]) if names else ROOT / "build" / PDF.rsplit("/", 1)[-1]
+    output = Path(names[0]) if names else ROOT / "build" / "CitroGX-Engine-1.1.pdf"
     output.parent.mkdir(exist_ok=True)
     files = sorted(HERE.glob("[0-9][0-9]-*.md")) + sorted(HERE.glob("[a-z]-*.md"))
+    if "--check" in sys.argv:
+        # Parse the whole book and verify all quoted source lines without writing files.
+        document([Chapter(file) for file in files], {}, [])
+        print(f"Checked {len(files)} chapters and appendices")
+        return
     renumber(files)
     navigate(files)
     write_contents(files)

@@ -11,3 +11,9 @@ compile_commands.json
 *.wbfs
 *.dol
 *.romfs
+
+# Private outputs of the optional GZDoom compiler
+lod_zs_native.inc
+lod_acs_native.inc
+lod_vm.jsonl
+doom-coverage.json

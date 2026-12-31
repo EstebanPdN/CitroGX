@@ -22,7 +22,7 @@ The two games of this book come from the GameCube. This table compares its chip 
 
 *Table D.1. The two chips.*
 
-Three facts help a port:
+The adapter for GX ports has a table with [each function and its replacement](../gx.md), the [materials and tests](../gx-state.md), and the [geometry](../gx-geometry.md). This appendix explains the differences behind that table. Three facts help a port:
 
 - **The projection matrix stays the same.** The two chips keep the points with *z* from −*w* to 0.
 - **The sequence of the corners stays the same.** A front side goes clockwise.

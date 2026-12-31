@@ -160,7 +160,7 @@ int main() {
     float angle = 0.35f;
     bool paused = false;
     return play(
-        "\x1b[2;2HCitroGX Engine 1.0\x1b[4;2HOne model, six materials"
+        "\x1b[2;2HCitroGX Engine 1.1\x1b[4;2HOne model, six materials"
         "\x1b[7;2HImage     Light     Image x light"
         "\x1b[9;2HSteps     Metal     Ghost"
         "\x1b[12;2HA      Pause or resume\x1b[14;2HSTART  Exit",

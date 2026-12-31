@@ -11,12 +11,13 @@ struct Target {
     u16 width{}, height{};
     u32 format{2}; // PICA color format. The default is RGBA8.
 };
-constexpr unsigned kScreenWidth = 400, kScreenHeight = 240;
+constexpr unsigned kScreenWidth = 400, kBottomWidth = 320, kScreenHeight = 240;
 
 // Open GSP before start(). Stop the builder before stop().
 // A GPU stall prevents restart. The LCD retains its last buffer between runs.
 // Set post to reserve the glow targets. Startup succeeds without them.
-bool start(void (*report)(const char* line), bool post);
+// Without effects there is no memory for the silhouettes and for the sharp and depth copies.
+bool start(void (*report)(const char* line), bool post, bool dual = false, bool effects = true);
 void stop();
 
 // The rotated depth buffer stores 8 x 8 tiles. Each screen column has 256 words.
@@ -29,7 +30,7 @@ constexpr unsigned depthWord(unsigned x, unsigned y) {
     return (x / 8 * 32 + column / 8) * 64 + inTile;
 }
 
-const Target& screen();
+const Target& screen(bool bottom = false); // Empty bottom target in a top-only session.
 const Target& silhouettes(); // RGBA4 shadow target.
 void* silhouettePlace();
 // Use the full texture to clamp bilinear samples at each edge.
@@ -55,8 +56,15 @@ constexpr unsigned kCopies = 3;
 const Target& copyTarget(unsigned n);
 void* copyPlace(unsigned n);
 
-// The job after a list: none, or a copy of a screen buffer to memory of the program.
-enum class After : u8 { Nothing, Read, ReadDepth, Keep };
+// The lower screen has its own two buffers in linear memory. The painter draws its picture at the left of
+// the screen buffer.
+constexpr unsigned kLowerWidth = 320;
+bool lowerBuffers();                // Allocate them at the first use.
+const std::uint16_t* lowerPixels(); // The buffer of the last picture, as the LCD reads it. Can be null.
+
+// The job after a list: none, a copy of a screen buffer to memory of the program, or a copy to the
+// lower LCD.
+enum class After : u8 { Nothing, Read, ReadDepth, Keep, Lower };
 
 // Keep each list and its source data valid until the GPU completes the frame's last list.
 struct Part {
@@ -66,6 +74,11 @@ struct Part {
     void* to;           // Destination of the copy.
     u16 first, columns; // Screen columns in multiples of eight for ReadDepth.
     const u32* audit{}; // Optional reference copy for diagnostics.
+    bool bottom{};      // Source for a read after this list.
+    // Optional RGBA8 rows, before the first list. They are linear if detail::transfers(256, rows).
+    // If not, they are tiled.
+    const void* plane{};
+    unsigned firstRow{}, rows{};
 };
 constexpr unsigned kMostParts = 8;
 struct Load {
@@ -75,14 +88,14 @@ struct Load {
 constexpr unsigned kMostLoads = 12;
 void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part* parts, unsigned count,
             unsigned firstQuestion = 0, unsigned questions = 0, float buildMs = 0,
-            bool intermediate = false);
+            bool intermediate = false, bool shows = true); // shows: the upper LCD gets the picture.
 
 // Run each draw separately. Subtract the empty list time from each result.
 bool submitSlowly(unsigned picture, const Load* loads, unsigned loadCount, const Part* parts,
                   unsigned count, float* microseconds, unsigned most);
 
 // Read depth after the last list. Keep the last 256 requests.
-unsigned ask(unsigned x, unsigned y);
+unsigned ask(unsigned x, unsigned y, bool bottom = false);
 bool answer(unsigned question, u32& depth);
 unsigned listsDone();                            // Number of frames with completed lists.
 enum class Waiter : u8 { Game, Builder, Count }; // Use one event per waiter.
@@ -113,8 +126,8 @@ Times times(bool startInterval = false);
 unsigned refreshes();             // Top-screen refreshes since start().
 void waitRefresh(unsigned count); // Call from the main thread.
 
-// Write 400 x 240 BGR pixels, bottom row first.
-bool capture(std::uint8_t* rows, bool intermediate = false);
+// Write one LCD image in BGR, bottom row first.
+bool capture(std::uint8_t* rows, bool intermediate = false, bool bottom = false);
 
 } // namespace citrogx::device
 

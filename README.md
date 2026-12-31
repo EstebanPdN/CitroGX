@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/brand/header.svg" width="100%" alt="CitroGX Engine 1.0 for Nintendo 3DS">
+  <img src="docs/brand/header.svg" width="100%" alt="CitroGX Engine 1.1 for Nintendo 3DS">
 </p>
 
 <p align="center">
@@ -7,11 +7,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/EstebanPdN/CitroGX/releases/download/v1.0/CitroGX-Engine-1.0.pdf">Book (PDF)</a> ·
+  <a href="https://github.com/EstebanPdN/CitroGX/releases/download/v1.0/CitroGX-Engine-1.0.pdf">Book 1.0 (PDF)</a> ·
   <a href="docs/book/README.md">Read online</a> ·
   <a href="#examples">Examples</a> ·
   <a href="#build">Build</a> ·
-  <a href="https://github.com/EstebanPdN/CitroGX/releases/tag/v1.0">Download</a> ·
+  <a href="https://github.com/EstebanPdN/CitroGX/releases/tag/v1.0">Download 1.0</a> ·
   <a href="CHANGELOG.md">Changes</a>
 </p>
 
@@ -23,6 +23,27 @@
 
 CitroGX records draw calls for each game step. A second thread builds the command lists. Use it for a source port of a GameCube or Wii game, or for a new 3DS program.
 
+**Version 1.1 is in review.** Build this revision for the new renderers and port tools.
+The published packages and PDF above are for 1.0.
+
+[Choose a renderer](docs/techniques.md) · [Build all 21 programs](docs/validation.md) · [Roadmap](ROADMAP.md)
+
+| Port workload | Entry point |
+|---|---|
+| Standard scenes and paired LCDs | [Scene API](include/citrogx/render.hpp) and [dual-screen example](examples/dual_screen/main.cpp) |
+| Silhouettes, sunlight, lamps and visibility | [HD profiles](hd/include/citrogx/hd.hpp), [Nightfall](examples/lighting/main.cpp) and [cascade helpers](docs/shadows.md) |
+| Indexed sprites, GBA and SNES | [Canvas](include/citrogx/canvas.h), [GBA](docs/gba.md), [Raster](docs/snes.md) and [ordered lists](docs/book/quads.md) |
+| DS and N64 | [DS port modules](docs/ds.md) and [Fast3D](tools/n64/README.md) |
+| GX, Lua and Doom | [GX migration](docs/gx.md), [Lua 5.0](docs/lua50-aot.md) and [GZDoom](docs/doom/README.md) |
+
+### GX and script integration
+
+Source ports can opt into each of these features separately.
+
+- [Migrate 85 GX entry points](docs/gx.md) using typed state, [geometry blocks](docs/gx-geometry.md), [material and raster banks](docs/gx-state.md) and a renderer supplied by the port. The inventory lists the backend requirements and limits for each call.
+- [Compile Lua 5.0 control flow to C++](docs/lua50-aot.md) at build time. The generator covers all 35 instructions. The application supplies the value semantics and can use [native event callbacks](docs/lua50-host.md) for fixed bindings.
+- [Share a quad index table](docs/book/03-command-lists.md#resident-draws-and-indexed-quads) across glyphs and sprites.
+
 <p>
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/frame-still.webp">
@@ -31,6 +52,12 @@ CitroGX records draw calls for each game step. A second thread builds the comman
 </p>
 
 This is one frame of *Twilight Princess* in its 3DS port, where the renderer started. Each sheet holds the draws of one group. The screen shows the picture after each group.
+
+Ports that already batch 2D tiles and sprites can use the [Canvas C API](include/citrogx/canvas.h). Read [how to record a frame](docs/book/03-command-lists.md#a-canvas-for-indexed-2d-draws) or run the [pixel checks](examples/canvas/main.cpp) in `canvas.3dsx`.
+
+### Porting from Game Boy Advance
+
+The [GBA equivalence guide](docs/gba.md) maps each operation to a build tool, an ARM11 helper or a PICA200 pass. Use [`<citrogx/gba.h>`](include/citrogx/gba.h) from C11 or C++20. Compile branches and callbacks [ahead of time](docs/gba-flow.md). The [GBA example](examples/gba/main.cpp) builds its own tiles and checks 16,384 pixels on the 3DS.
 
 ## What it does
 
@@ -53,6 +80,10 @@ This is one frame of *Twilight Princess* in its 3DS port, where the renderer sta
   </tr>
 </table>
 
+## Nintendo DS source ports
+
+The [Nintendo DS guide](docs/ds.md) maps model commands, textures, layers, lighting, arithmetic, sound and control flow to build tools, ARM11 routines and PICA200 packets. Link `CitroGX::DS` for direct access to the two screens and the libctru queue. Each mapping links to its tests and explains its limits.
+
 ## Effects
 
 <p>
@@ -72,9 +103,33 @@ The PICA200 has no programmable pixel shaders. The book shows how to make each e
 | **Bloom** | The bright pixels go to a small target. Draws with an offset make them wide, and a last draw adds them. | [26](docs/book/26-bloom.md) |
 | **Ambient occlusion** | The depth buffer shows where the corners are. Seven small draws make them darker. | [27](docs/book/27-occlusion.md) |
 
+### Ordered 2D drawing
+
+[QuadList](docs/book/quads.md) writes PICA200 lists for games that supply their own draw order and GX queue. Build [quads](examples/quads/main.cpp) from source to check both views of a postcard in Azahar. The lower screen reports the pixel comparisons.
+
+### Native operations for SNES ports
+
+[Start with the integration guide](docs/book/snes.md) or [look up a source operation](docs/book/snes-equivalents.md). The optional C++20 headers cover video memory, planar tiles, OBJ data, scanline effects, fixed-point projection and ordered spans. Native entry points, timing and audio port helpers connect them to a translated game.
+
+Build [Night train](examples/snes/main.cpp) from source. It generates the scene locally and compares **96,000 LCD pixels per eye** with an integer reference in Azahar. It needs no cartridge or external artwork.
+
+## Native Nintendo 64 meshes
+
+The optional [Fast3D converter and example](tools/n64/README.md) prepare indexed meshes and materials on a computer. The 3DS draws the result with a dedicated PICA200 vertex program. Ports can also submit dynamic vertices and update the lower LCD. See the [Fast3D equivalence table](tools/n64/EQUIVALENCES.md) and [n64.hpp](include/citrogx/n64.hpp) for the native API.
+
 ## Examples
 
+Start with [Nightfall](examples/lighting/main.cpp) to compare shadows and glow on the same
+geometry. It starts the compact painter, checks its pixels, then restarts with automatic
+selection. Press A for the silhouette atlas and B for glow. The [sunlight check](tests/hd_device.cpp)
+covers map updates, a local lamp and memory after restart.
+
 The examples generate all shapes and textures. You need no game files.
+
+| 3DS pixel checks | What to look for |
+| --- | --- |
+| [Canvas](examples/canvas/main.cpp) | UVs, clip edges, depth, stencil, channel conversion, blending and uploads below 64 × 64 pixels |
+| [GBA native](examples/gba/main.cpp) | Reversed tiles, a transparent window mask, sprite overlap and alternating blend targets |
 
 <table>
   <tr>
@@ -102,6 +157,29 @@ The last three scenes are part of [Effects](examples/effects/main.cpp). Try the 
 | **A**, **B**, **Y** | Switch bloom, ambient occlusion or light above white on or off. |
 | **D-Pad Up** or **Down** | Add or remove one layer. |
 | **Circle Pad** | Move the camera around the scene. |
+
+## Use both screens
+
+<p align="center">
+  <img src="docs/images/dual-screen.png" width="400" alt="Azahar shows the moon above the planet on the right and its matching position on the touch radar">
+</p>
+
+The [dual screen example](examples/dual_screen/main.cpp) shows the same moon from two angles. Tap the radar to place the moon and pause. Press **A** to resume. Press **START** to exit. Build this example from the source on this branch. The v1.0 release has the first four examples.
+
+Call `gfxInit(GSP_BGR8_OES, GSP_BGR8_OES, false)`, then `gx::startDual()`. Check the result before entering the loop. Leave both LCDs to the engine. For a text console on the bottom LCD, keep using `gx::start()`.
+
+```cpp
+gx::beginStep(1);
+gx::clearColor(0x0C102AFF);
+// Draw the 400 × 240 scene here.
+if (gx::selectScreen(gx::Screen::Bottom)) {
+    gx::clearColor(0x071C2CFF);
+    // Draw the 320 × 240 interface here.
+}
+gx::endStep();
+```
+
+Each step starts on the top LCD. Select `Screen::Top` to return to it in the same step. Selection resets the camera, viewport and scissor. It keeps the pixels and depth of each screen. The two LCDs share one presentation counter. See [chapter 32](docs/book/32-interface.md#two-screens) for coordinates and readback.
 
 ## One draw
 
@@ -134,21 +212,35 @@ void triangle() {
 
 Call `gx::start()` once. If it returns `true`, call `triangle()` in the main loop. Call `gx::stop()` before you exit. [Chapter 12](docs/book/12-first-triangle.md) gives the purpose of each line.
 
+## Dual-screen raster API
+
+For a 2D port with its own frame loop, [raster.h](include/citrogx/raster.h) accepts packed triangle lists and batches adjacent rectangles. It uses the CitroGX register writer. The application owns the logic, image data and draw order. Initialize gfx with two double-buffered RGB565 displays. Give the raster API exclusive use of GX until shutdown.
+
+[Chapter 3](docs/book/03-command-lists.md) explains how to draw two color planes, apply [RGB5 arithmetic](include/citrogx/rgb5.h) and present the result. The [on-device test](tests/raster.c) builds as `raster.3dsx` in the default 3DS build. Press START to exit.
+
+## SNES source ports
+
+[Native equivalents and integration guide](docs/snes.md) · [Public C and C++ interface](include/citrogx/snes.h) · [Device checks](tests/snes.c)
+
+Use the ARM11 helpers for tile maps, object selection, scanline effects, Mode 7 and eight-voice audio. Use the PICA200 for priority tests, layer composition, RGB5 arithmetic and presentation. The optional build tool converts fixed tile writes to data before packaging. The source port supplies its game logic and local assets.
+
+The default 3DS build produces `snes.3dsx`. It checks nine groups of operations with generated data and needs no game files.
+
 ## Build
 
 1. Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the 3DS tools. Make sure that `DEVKITPRO` gives its folder.
 2. Install CMake 3.21, Ninja and Python 3.9, or later versions.
-3. Build the library and the examples:
+3. From the root of this checkout, build the library and examples. The Canvas and GBA examples require this source revision. The original v1.0 archive predates both.
 
 ```sh
-git clone --branch v1.0 https://github.com/EstebanPdN/CitroGX.git
-cd CitroGX
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/3DS.cmake"
 cmake --build build
 ```
 
-The build writes `build/libcitrogx.a` and one `.3dsx` file for each example.
+The default top-level build writes `build/libcitrogx.a`, the DS and HD libraries, and the
+examples that do not need a separate input. For the generated Fast3D pack, ARM contracts
+and device tests, follow [the full build](docs/validation.md#build-from-a-clean-checkout).
 
 ### Draw on a computer
 
@@ -173,6 +265,10 @@ target_link_libraries(port PRIVATE CitroGX::CitroGX)
 
 | Header | Use |
 | :--- | :--- |
+| [gba.h](include/citrogx/gba.h) | Use the optional [GBA helpers](docs/gba.md) |
+| [canvas.h](include/citrogx/canvas.h) | Submit native 2D meshes and transfer either LCD |
+| [snes.hpp](include/citrogx/snes.hpp) | Use the optional operations for translated SNES ports |
+| [quads.hpp](include/citrogx/quads.hpp) | Draw ordered 2D layers with a caller-owned GX queue |
 | [render.hpp](include/citrogx/render.hpp) | Record steps, cameras, meshes, batches and copies of the screen |
 | [hand.hpp](include/citrogx/hand.hpp) | Write a material in C++ |
 | [post.hpp](include/citrogx/post.hpp) | Add bloom, ambient occlusion and light above white |
@@ -181,6 +277,10 @@ target_link_libraries(port PRIVATE CitroGX::CitroGX)
 | [cadence.hpp](include/citrogx/cadence.hpp) | Measure the pictures on the LCD and select a rate |
 | [zone.hpp](include/citrogx/zone.hpp), [mist.hpp](include/citrogx/mist.hpp) | Draw light with the stencil bits, and mist in a small target |
 | [audit.hpp](include/citrogx/audit.hpp) | Keep the command lists for an examination |
+
+### Add Doom materials or native scripts
+
+The [Doom integration guide](docs/doom/README.md) covers PICA200 materials and map layers, then shows how to compile a fixed GZDoom package into ARM functions. The [operation inventory](docs/doom/operations.md) lists the ZScript, DECORATE and ACS operations used by the 3DS port. The adapter is optional. Game data and generated bodies stay in the port.
 
 ## The book
 
@@ -198,7 +298,14 @@ The book shows how the 3DS draws a picture. It breaks down real frames from two 
 | [The games](docs/book/33-woods.md) | Full frames of *Twilight Princess* and *The Wind Waker*, one draw at a time |
 | [Appendices](docs/book/a-registers.md) | Registers, combiner equations, formats, GX to PICA200, functions and test results |
 
-**[Download the PDF](https://github.com/EstebanPdN/CitroGX/releases/download/v1.0/CitroGX-Engine-1.0.pdf)** or [read it online](docs/book/README.md).
+**[Download the 1.0 PDF](https://github.com/EstebanPdN/CitroGX/releases/download/v1.0/CitroGX-Engine-1.0.pdf)** or [read it online](docs/book/README.md).
+
+## Compatibility
+
+Recompile consumers for the new `Surface` layout. Native scene data stays at version 3.
+N64 packs retain their separate version 2. The [HD renderer](hd) uses its own source-port
+types. Keep their headers and the matching library together. The [migration guide](docs/techniques.md)
+covers queue ownership, fallback choices, LCD formats and the lifetime of shared buffers.
 
 ## Repository
 
@@ -206,9 +313,13 @@ The book shows how the 3DS draws a picture. It breaks down real frames from two 
 | :--- | :--- |
 | [include/citrogx](include/citrogx) | The public headers |
 | [src](src) | The engine and its vertex programs |
+| [hd](hd) | Optional Wind Waker scene renderer with compact and enhanced painters |
 | [host](host) | The software PICA200 and the computer build |
-| [examples](examples) | Four programs. `scenes` has their shapes, textures and scenes |
+| [examples](examples) | Scene examples, native port modules and pixel checks |
 | [tests](tests) | Tests of the formats, the vertex programs and the pictures |
+| [include/citrogx/ds](include/citrogx/ds) and [src/ds](src/ds) | Native Nintendo DS port modules and 3DS video queue |
+| [tools/doom](tools/doom) | Build-time script conversion and ARM link checks |
+| [include/citrogx/doom](include/citrogx/doom) | Materials, map passes and optional GZDoom hooks |
 | [docs/book](docs/book) | The source of the book |
 
 Read the [contribution guide](CONTRIBUTING.md) before you send a change.

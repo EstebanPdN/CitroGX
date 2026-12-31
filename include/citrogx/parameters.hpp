@@ -2,6 +2,7 @@
 #define CITROGX_PARAMETERS_HPP
 
 #include "citrogx/native_format.h"
+#include "citrogx/detail/register_bytes.hpp"
 
 namespace citrogx::native {
 
@@ -24,22 +25,7 @@ inline void parametersOf(const Look& look, const Registers& c, std::uint8_t (&v)
         v[P_Eighth + n] = std::uint8_t(32 * n);
     }
     v[9] = v[10] = v[11] = 0;
-    for (unsigned r = 0; r < 3; ++r) {
-        for (unsigned i = 0; i < 4; ++i) {
-            v[P_Color + 4 * r + i] = std::uint8_t(c.color[r][i]);
-            v[P_Sum + 4 * r + i] = clampByte(c.color[r][i]);
-        }
-    }
-    for (unsigned r = 0; r < 4; ++r) {
-        for (unsigned i = 0; i < 4; ++i) {
-            v[P_Konst + 4 * r + i] = c.konst[r][i];
-        }
-    }
-    for (unsigned i = 0; i < 4; ++i) {
-        v[P_Fog + i] = i < 3 ? c.fog[i] : 255;
-        v[P_Material + i] = c.material[i];
-        v[P_Ambient + i] = c.ambient[i];
-    }
+    ::citrogx::detail::registerBytes<P_Color, P_Sum, P_Konst, P_Fog, P_Material, P_Ambient>(c, v);
     for (unsigned i = P_Derived; i < P_Sum; ++i) {
         v[i] = 0;
     }

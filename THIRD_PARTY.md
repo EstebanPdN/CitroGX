@@ -24,6 +24,10 @@ Bloom, the corner shade, the software PICA200, the examples and the book are new
 | [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | [SIL Open Font License 1.1](docs/book/fonts/JetBrainsMono-LICENSE.txt) |
 | [STIX Two Math](https://github.com/stipub/stixfonts) | [SIL Open Font License 1.1](docs/book/fonts/STIXTwoMath-LICENSE.txt) |
 
+## Optional GZDoom integration
+
+The [Doom adapter](docs/doom/README.md) reads operation definitions and C++ code from the port's own [GZDoom](https://github.com/ZDoom/gzdoom) checkout. Supply the matching engine source and game files locally. The generated C++ includes contain material from those inputs. Their original licenses and notices continue to apply. Keep the includes, game archive, export and per-package report outside the CitroGX repository. The tests use small synthetic inputs written for this project.
+
 ## Pictures
 
 The CitroGX logo is from EstebanPdN. The examples generate their own shapes and textures. They load no game data.
@@ -31,3 +35,12 @@ The CitroGX logo is from EstebanPdN. The examples generate their own shapes and 
 The book and the README show frames from *The Legend of Zelda: Twilight Princess* and *The Legend of Zelda: The Wind Waker*. These games belong to Nintendo. The pictures show how a method operates, and the repository contains no file of the games. Nintendo has no part in this project.
 
 The [MIT license](LICENSE) applies to the code, the text, the diagrams and the scenes of CitroGX. It does not apply to the pictures of the two games, and the parts in the tables keep their own licenses.
+
+## Optional HD renderer
+
+The scene backend in [hd](hd), its shader tools and the generated-data checks in
+[tests/hd](tests/hd) adapt the author's original renderer for the
+[Wind Waker 3D port](https://github.com/EstebanPdN/wind-waker-3d), based on
+`1c36fdb` with the author's subsequent local rendering changes. Only the renderer,
+portable lighting and projection helpers and tests are included. Game logic,
+assets, SDK sources and disc conversion remain with the port.

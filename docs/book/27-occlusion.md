@@ -151,7 +151,7 @@ The first version of this pass had a fault, and a frame of Twilight Princess sho
 
 The small target had 128 × 256 texels for 240 × 400 pixels. Thus the step from texel to texel was 1.9 pixels, and each texel read the nearest pixel. Some steps were one pixel long, and others were two. On a wall, this has no effect. On a long floor, the depth changes much from row to row, and the comparison found corners on a flat surface.
 
-In version 1.0, the target uses 120 × 200 of its texels, and each step is two pixels long. The bands are gone, and the pass writes 12 % fewer pixels. The file `tests/pictures.cpp` has a test with a long floor. Test each effect with a frame of a real game, because a small test scene does not show all faults.
+Now the target uses 120 × 200 of its texels, and each step is two pixels long. The bands are gone, and the pass writes 12 % fewer pixels. The file `tests/pictures.cpp` has a test with a long floor. Test each effect with a frame of a real game, because a small test scene does not show all faults.
 
 [Figure 27.11](img/tp-stairs-with.jpg) shows a part of this frame with the correct pass. The game does not have this shade.
 

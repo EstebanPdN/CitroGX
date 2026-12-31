@@ -15,6 +15,16 @@ A program on the 3DS uses three types of memory. Only the processor can use the 
 
 *Table 2.1. The memory that a renderer uses. The GPU registers hold physical addresses. Most registers hold the address divided by 8.*
 
+## Short command queue
+
+Set `-DCITROGX_SHORT_QUEUE=ON` when the game limits the number of pictures
+in flight and needs more linear memory. The worker waits for a list to finish
+before it writes to the same slot again. Two lists of 160 × 1024 words save
+1,280 KiB compared with four lists. Each picture still has the same space
+for commands. The three step buffers and the LCD buffers stay the same.
+If the worker often waits for the GPU, compare the two builds on the same
+scene before choosing the shorter queue.
+
 ## Which memory to use
 
 [Figure 2.1](img/memory-paths.svg) shows the paths. The processor writes linear memory through its cache. The GPU reads linear memory directly, and it has a fast path to VRAM.

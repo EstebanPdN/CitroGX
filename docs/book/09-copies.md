@@ -109,6 +109,64 @@ Most of the scene has a high byte between 0 and 3, because depth is not linear. 
 > [!CAUTION]
 > Do not filter the bytes of a depth picture. Between two adjacent pixels, the low byte can go from 255 to 0, and the mean of the two is an incorrect distance. Use *nearest* for these textures.
 
+## Update a plane by rows
+
+For an interface that changes in strips, use a 256 × 512 RGBA8 plane.
+During a single-picture step, call `planeRows(firstRow, rows)` once. Both
+arguments must be multiples of eight. The range must be nonempty and fit
+inside the plane. Check the returned pointer before writing.
+
+Write 256 words per row, left to right, in `0xRRGGBBAA` order. The first
+word goes to column zero of `firstRow`. The engine tiles the new rows before
+the first draw. The transfer unit does this for 64 rows or more. The worker
+does it for a smaller range. Bind `planeImage()` to sample them with nearest filtering.
+The top left corner is (0, 1). The bottom edge of the first 16 rows is
+at *t* = 1 − 16/512.
+
+For example, initialize the first 16 rows with `planeRows(0, 16)`. In a
+later step, use `planeRows(8, 8)` to replace the lower eight rows. The
+upper eight keep their previous pixels. Only sample rows you have already
+written. The plane shares its storage with `Copy::Sharp`, so a sharp copy
+can overwrite those pixels.
+
+## Draw into a small layer
+
+For a map or a panel, draw directly into a 128 × 128 RGBA8 image. In a
+single-picture step, call `beginLayer()` and check that it succeeds. This
+selects an unrotated target with a full viewport and scissor. With the
+initial identity projection, the upper left corner is at (−1, 1).
+
+Draw a background first. The layer starts with the old contents of the
+buffer. Disable depth and stencil for all its draws. Call `picture()` to
+restore the screen viewport and scissor, then set the screen camera again.
+Only now bind `layerImage()` to a surface. The upper left texture coordinate
+is (0, 1) and the lower right is (1, 0). Nearest filtering gives each texel
+a 2 × 2 block of pixels when drawn at twice its size.
+
+The two slots share `Copy::Soft`. A soft copy replaces both layers. To
+resample at texel centers without asking the CPU for pixels, draw into slot
+zero, call `picture()`, then call `beginLayer(1)` and draw columns with fixed
+*s* coordinates from `layerImage(0)`. Call `picture()` and draw rows from
+`layerImage(1)` with fixed *t* coordinates. Each slot holds 128 × 128 texels. The
+[device check](../../tests/offscreen.cpp) shows the full image at its native
+size and doubles the first 112 rows to fit the 240-pixel screen.
+
+## Draw a menu in private
+
+Use `beginStep(1)` and record the draws. Add a readback with `readPicture()`
+for RGB565 or `keepPicture()` for a tiled RGBA8 texture. Save the value of
+`step()`. Call `endOffscreenStep()` and check for success. Wait for
+`waitDrawn(savedStep)` before you use the result.
+
+The worker submits the lists and copies. It skips the final transfer to the LCD.
+The previous LCD picture stays visible. The next visible step must draw the
+scene again because the private step uses the same render target.
+`awaitLatest()` waits for the last visible submission. Time measurements for
+visible pictures exclude private steps.
+
+The call rejects a step with zero or two pictures. Such a step stays open.
+Call `endStep()` to submit it normally. See [the device check](../../tests/offscreen.cpp).
+
 ## Test each copy on the console
 
 The port compared its copies with the targets, bit by bit, on a New Nintendo 3DS. Color and depth were the same in 35 of 35 pictures. The small copy differs from the mean of four pixels by 1.25 levels of 255 at most, because the filter rounds.
@@ -126,6 +184,7 @@ This table gives the faults of copies that the two ports and other projects foun
 | A light line at the edge | The filter reads out of the picture | Read half a texel before the edge |
 | An incorrect copy on the console only | A target in the format RGB8 | Use RGBA8 for each target |
 | The console stops | A half-size transfer from 240 × 400 to 120 × 200 | Make the small picture with a draw |
+| The console can stop | A transfer that writes less than 64 × 64 pixels | Tile the picture with the CPU, then use a texture copy |
 | The system stops | A texture copy with a line below 192 bytes and a gap | Copy larger lines |
 
 *Table 9.3. Faults of copies and their corrections.*

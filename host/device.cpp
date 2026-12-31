@@ -1,5 +1,8 @@
 // src/device.hpp on a computer. The software PICA200 completes each frame inside submit().
-#include "device.hpp"
+#include "citrogx/detail/queue.hpp"
+#include "citrogx/detail/transfer.hpp"
+#include "citrogx/render.hpp"
+#include "bottom.hpp"
 #include "picture.hpp"
 
 #include "3ds.h"
@@ -17,7 +20,6 @@ namespace citrogx::device {
 namespace {
 
 // The sizes, the VRAM banks and the job words are those of src/device.cpp.
-constexpr unsigned kLcdBuffers = 3, kRow = 256;
 constexpr u32 kBufferBytes = kRow * kScreenWidth * 4, kLcdBytes = kScreenHeight * kScreenWidth * 3;
 constexpr u32 kVideoPhysical = 0x18000000, kLinearPhysical = 0x20000000;
 
@@ -39,6 +41,9 @@ std::unique_ptr<pica::Memory> gMemory; // Keep both after stop(). The LCD pictur
 std::unique_ptr<pica::Gpu> gGpu;
 
 void *gColor, *gDepth, *gCopy[kCopies], *gOutlines, *gMistPixels, *gGlowPixels[kGlows];
+Bottom gBottom;
+std::uint16_t* gLower;
+bool gLowerDone; // It holds a complete picture.
 Target gScreen, gSilhouettes, gMist, gCopies[kCopies], gGlows[kGlows];
 struct Lcd {
     void* pixels;
@@ -50,7 +55,7 @@ unsigned gShown; // The next picture goes to the buffer after this one.
 struct Question {
     u16 x, y;
     u32 depth;
-    bool answered;
+    bool answered, bottom;
 };
 Question gQuestions[256];
 unsigned gAsked;
@@ -71,6 +76,7 @@ void releaseGlows() {
     std::fill(std::begin(gGlows), std::end(gGlows), Target{});
 }
 void releaseBuffers() {
+    gBottom.release();
     for (Lcd& l : gLcd) {
         if (&l != &gLcd[gShown]) {
             release(l.pixels);
@@ -100,21 +106,21 @@ void allocateGlows() {
         gGlows[i] = {physical(gGlowPixels[i]), gScreen.depth, width, height};
     }
 }
-bool allocateBuffers() {
+bool allocateBuffers(bool effects) {
     gColor = vramAllocAt(kBufferBytes, VRAM_ALLOC_A);
     gDepth = vramAllocAt(kBufferBytes, VRAM_ALLOC_B);
     if (!gColor || !gDepth) {
         return false;
     }
     gScreen = {physical(gColor), physical(gDepth), kRow, kScreenWidth};
-    for (unsigned i = 0; i < kCopies; ++i) {
+    for (unsigned i = 0; i < (effects ? kCopies : 1); ++i) {
         const u16 width = i ? 256 : 128, height = i ? 512 : 256;
         if (!(gCopy[i] = vramMemAlign(width * height * 4, 128))) {
             return false;
         }
         gCopies[i] = {physical(gCopy[i]), gScreen.depth, width, height};
     }
-    if (!(gOutlines = vramAlloc(256 * 512 * 2))) {
+    if (effects && !(gOutlines = vramAlloc(256 * 512 * 2))) {
         return false;
     }
     for (Lcd& l : gLcd) {
@@ -122,7 +128,9 @@ bool allocateBuffers() {
             return false;
         }
     }
-    gSilhouettes = {physical(gOutlines), physical(gDepth), 256, 512, 0x00040000};
+    if (effects) {
+        gSilhouettes = {physical(gOutlines), physical(gDepth), 256, 512, 0x00040000};
+    }
     gMistPixels = vramAlloc(4u << (kMistX + kMistY));
     if (gMistPixels) {
         gMist = {physical(gMistPixels), gScreen.depth, 1u << kMistX, 1u << kMistY};
@@ -148,16 +156,26 @@ void copyBytes(u32 from, u32 to, u32 bytes) {
 }
 
 void copyAfter(const Part& p) {
+    if (p.after == After::Lower) {
+        if (gLower) {
+            gGpu->job({kTransferJob, gScreen.color, physical(gLower), kLowerWidth << 16 | kRow,
+                       kLowerWidth << 16 | kScreenHeight, kToRgb565 | kNarrower, 0, 0});
+            gLowerDone = true;
+        }
+        return;
+    }
     if (p.after == After::Nothing || !p.to) {
         return;
     }
     const u32 to = physical(p.to);
+    const Target& t = screen(p.bottom);
     if (p.after == After::Read) {
-        gGpu->job({kTransferJob, gScreen.color, to, kWhole, kUsed, kToRgb565 | kNarrower, 0, 0});
+        gGpu->job({kTransferJob, t.color, to, u32(t.height) << 16 | kRow,
+                   u32(t.height) << 16 | kScreenHeight, kToRgb565 | kNarrower, 0, 0});
     } else if (p.after == After::Keep) {
         copyBytes(gScreen.color, to, kBufferBytes);
-    } else if (p.columns && p.first < kScreenWidth && p.columns <= kScreenWidth - p.first) {
-        copyBytes(gScreen.depth + p.first * kRow * 4, to, p.columns * kRow * 4);
+    } else if (p.columns && p.first < t.height && p.columns <= unsigned(t.height - p.first)) {
+        copyBytes(t.depth + p.first * kRow * 4, to, p.columns * kRow * 4);
     }
 }
 
@@ -168,14 +186,18 @@ void answerAll(unsigned first, unsigned count) {
             continue;
         }
         Question& q = gQuestions[n % std::size(gQuestions)];
-        const u32 word = static_cast<const u32*>(gDepth)[depthWord(q.x, q.y)];
+        const u32 word =
+            static_cast<const u32*>(q.bottom ? gBottom.depth : gDepth)[depthWord(q.x, q.y)];
         q.depth = 0xFFFFFF - (word & 0xFFFFFF);
         q.answered = true;
     }
 }
 
 bool validFrame(const Load* loads, unsigned loadCount, const Part* parts, unsigned count) {
-    return parts && count && count <= kMostParts && loadCount <= kMostLoads && (!loadCount || loads) &&
+    return parts && count &&
+           (!parts[0].plane || (gCopy[unsigned(Copy::Sharp)] && parts[0].rows && parts[0].firstRow < 512 &&
+            parts[0].rows <= 512 - parts[0].firstRow && !((parts[0].firstRow | parts[0].rows) & 7))) &&
+           count <= kMostParts && loadCount <= kMostLoads && (!loadCount || loads) &&
            std::all_of(parts, parts + count,
                        [](const Part& p) { return p.words && p.count && p.count % 4 == 0; });
 }
@@ -186,8 +208,16 @@ void present(unsigned picture, bool intermediate) {
     Lcd& l = gLcd[next];
     gGpu->job(
         {kTransferJob, gScreen.color, physical(l.pixels), kWhole, kUsed, kToRgb8 | kNarrower, 0, 0});
+    if (gBottom.color) {
+        gGpu->job({kTransferJob, gBottom.target.color, physical(gBottom.lcd[next]),
+                   kBottomWidth << 16 | kRow, kBottomWidth << 16 | kScreenHeight, kToRgb8 | kNarrower,
+                   0, 0});
+    }
     {
         const std::lock_guard hold(gLock);
+        if (gBottom.color) {
+            gBottom.shown = int(next);
+        }
         l.serial = picture, l.intermediate = intermediate;
         gShown = next;
         ++gTimes.shown;
@@ -201,12 +231,13 @@ void present(unsigned picture, bool intermediate) {
 
 } // namespace
 
-bool start(void (*report)(const char*), bool post) {
-    if (gActive || gStalled) {
+bool start(void (*report)(const char*), bool post, bool dual, bool effects) {
+    if (gActive || gStalled || !citrogx::detail::acquire(citrogx::detail::Owner::Scene)) {
         return false;
     }
-    if (!allocateBuffers()) {
+    if (!allocateBuffers(effects) || (dual && !gBottom.allocate(gShown))) {
         releaseBuffers();
+        citrogx::detail::release(citrogx::detail::Owner::Scene);
         if (report) {
             report("Cannot allocate the GPU buffers.\n");
         }
@@ -222,7 +253,9 @@ bool start(void (*report)(const char*), bool post) {
     gGpu = std::make_unique<pica::Gpu>(*gMemory);
     const std::lock_guard hold(gLock);
     gReport = report;
-    gListsDone = gRefreshes = gAsked = 0;
+    gListsDone = gRefreshes = 0;
+    // Question numbers continue between sessions, so an old number has no answer in this one.
+    std::fill(std::begin(gQuestions), std::end(gQuestions), Question{});
     gTimes = {};
     for (Lcd& l : gLcd) {
         l.serial = 0, l.intermediate = false;
@@ -243,11 +276,12 @@ void stop() {
     }
     if (!gStalled) {
         releaseBuffers();
+        citrogx::detail::release(citrogx::detail::Owner::Scene);
     }
 }
 
-const Target& screen() {
-    return gScreen;
+const Target& screen(bool bottom) {
+    return bottom ? gBottom.target : gScreen;
 }
 const Target& silhouettes() {
     return gSilhouettes;
@@ -287,6 +321,15 @@ std::size_t linearLeft(const void* p) {
     const u32 at = physical(p);
     return at >= kLinearPhysical ? hostLinearSize() - (at - kLinearPhysical) : 0;
 }
+bool lowerBuffers() {
+    if (!gLower) {
+        gLower = static_cast<std::uint16_t*>(linearMemAlign(kLowerWidth * kScreenHeight * 2, 128));
+    }
+    return gLower;
+}
+const std::uint16_t* lowerPixels() {
+    return gLowerDone ? gLower : nullptr; // Null until a lower picture is complete, as on the console.
+}
 void* linear(std::size_t size, std::size_t align) {
     return linearMemAlign(size, align);
 }
@@ -299,7 +342,7 @@ void flush(const void*, std::size_t) {
 } // The model reads the memory of the program.
 
 void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part* parts, unsigned count,
-            unsigned firstQuestion, unsigned questions, float, bool intermediate) {
+            unsigned firstQuestion, unsigned questions, float, bool intermediate, bool shows) {
     if (!gActive || gStalled) {
         return;
     }
@@ -319,6 +362,15 @@ void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part*
         sink(picture, i, parts[i].words, parts[i].count);
     }
 
+    if (const auto& p = parts[0]; p.plane) {
+        const u32 size = (p.rows << 16) | 256;
+        const u32 out = gCopies[unsigned(Copy::Sharp)].color + p.firstRow * 1024;
+        if (detail::transfers(size)) {
+            gGpu->job({kTransferJob, physical(p.plane), out, size, size, 2, 0, 0});
+        } else {
+            copyBytes(physical(p.plane), out, p.rows * 1024);
+        }
+    }
     for (unsigned i = 0; i < loadCount; ++i) {
         copyBytes(physical(loads[i].from), loads[i].to, loads[i].bytes);
     }
@@ -327,7 +379,9 @@ void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part*
         copyAfter(parts[i]);
     }
     answerAll(firstQuestion, questions);
-    present(picture, intermediate);
+    if (shows) {
+        present(picture, intermediate);
+    }
     {
         const std::lock_guard hold(gLock);
         gListsDone = picture + 1;
@@ -342,9 +396,9 @@ bool submitSlowly(unsigned picture, const Load* loads, unsigned loadCount, const
     return false;
 }
 
-unsigned ask(unsigned x, unsigned y) {
+unsigned ask(unsigned x, unsigned y, bool bottom) {
     const std::lock_guard hold(gLock);
-    gQuestions[gAsked % std::size(gQuestions)] = {u16(x), u16(y), 0, false};
+    gQuestions[gAsked % std::size(gQuestions)] = {u16(x), u16(y), 0, false, bottom};
     return gAsked++;
 }
 bool answer(unsigned question, u32& depth) {
@@ -401,18 +455,19 @@ void waitRefresh(unsigned count) {
     }
 }
 
-bool capture(std::uint8_t* rows, bool intermediate) {
+bool capture(std::uint8_t* rows, bool intermediate, bool bottom) {
+    const unsigned width = bottom ? kBottomWidth : kScreenWidth;
     const std::lock_guard hold(gLock);
     const Lcd& last = gLcd[gShown];
     const Lcd& l = intermediate ? gLcd[(gShown + kLcdBuffers - 1) % kLcdBuffers] : last;
-    if (!gActive || !gTimes.shown || !rows ||
+    if (!gActive || !gTimes.shown || !rows || (bottom && !gBottom.color) ||
         (intermediate && (!l.intermediate || last.intermediate || l.serial + 1 != last.serial))) {
         return false;
     }
-    const auto* from = static_cast<const std::uint8_t*>(l.pixels);
-    for (unsigned x = 0; x < kScreenWidth; ++x) {
+    const auto* from = static_cast<const std::uint8_t*>(bottom ? gBottom.lcd[&l - gLcd] : l.pixels);
+    for (unsigned x = 0; x < width; ++x) {
         for (unsigned y = 0; y < kScreenHeight; ++y) {
-            std::copy_n(from + (x * kScreenHeight + y) * 3, 3, rows + (y * kScreenWidth + x) * 3);
+            std::copy_n(from + (x * kScreenHeight + y) * 3, 3, rows + (y * width + x) * 3);
         }
     }
     return true;

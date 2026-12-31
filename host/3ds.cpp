@@ -264,6 +264,9 @@ u32 osConvertVirtToPhys(const void* p) {
 Result GSPGPU_FlushDataCache(const void*, u32) {
     return 0;
 }
+Result GSPGPU_InvalidateDataCache(const void*, u32) {
+    return 0;
+}
 
 // ---- Application frame ----
 
@@ -296,6 +299,10 @@ void hidScanInput(void) {
     gDown = found == gKeys.end() ? 0 : found->second;
 }
 u32 hidKeysDown(void) {
+    return gDown;
+}
+u32 hidKeysHeld(void) {
+    // Each scripted frame supplies all the keys pressed during that scan.
     return gDown;
 }
 void hidCircleRead(circlePosition* position) {

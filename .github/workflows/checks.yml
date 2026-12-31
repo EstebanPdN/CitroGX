@@ -11,7 +11,7 @@ jobs:
     container:
       image: devkitpro/devkitarm@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Check the manual and README images
@@ -19,17 +19,47 @@ jobs:
       - name: Build the software PICA200, tests and examples
         run: |
           cmake -S . -B build-host -G Ninja -DCITROGX_HOST_TESTS=ON -DCMAKE_BUILD_TYPE=Release
-          # Require the picture target even if CMake cannot find picasso.
-          cmake --build build-host --target contracts pictures triangle cube materials effects
-      - name: Check contracts, vertex programs and pictures
+          cmake --build build-host
+          # An installation without picasso must not silently skip picture checks.
+          test -x build-host/pictures && test -x build-host/dual
+      - name: Check contracts, converters, vertex programs and pictures
         run: ctest --test-dir build-host --output-on-failure --no-tests=error
       - name: Run the host examples
         run: python3 -IB tests/examples.py build-host/host
-      - name: Build the 3DS library and four examples
+      - name: Build all console examples and on-device checks
         run: |
+          build-host/fast3d build-host/shapes.bin build-host/shapes.inc
           cmake -S . -B build-3ds -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/3DS.cmake"
+            -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/3DS.cmake" \
+            -DCITROGX_N64_FIXTURE="$PWD/build-host" -DCITROGX_RASTER_TEST=ON \
+            -DCITROGX_3DS_CONTRACTS=ON -DCITROGX_DEVICE_TESTS=ON
           cmake --build build-3ds
-          for file in libcitrogx.a triangle.3dsx cube.3dsx materials.3dsx effects.3dsx; do
-            test -s "build-3ds/$file"
+          test -s build-3ds/libcitrogx.a && test -s build-3ds/hd/libcitrogx_hd.a
+          for name in triangle cube materials effects dual_screen canvas gba_native raster snes \
+                      quads snes_train n64 contracts lua50_benchmark doom_native offscreen lighting hd_device ownership throughput throughput_scalar; do
+            test -s "build-3ds/$name.3dsx"
           done
+      - name: Check the native N64 link
+        run: |
+          "$DEVKITPRO/devkitARM/bin/arm-none-eabi-nm" -C build-3ds/n64.elf > build-3ds/n64.symbols
+          grep -F 'citrogx::n64::draw(' build-3ds/n64.symbols
+          if grep -F 'fast3d::' build-3ds/n64.symbols; then
+            echo 'The host converter must not be linked into a 3DS program.'
+            exit 1
+          fi
+      - name: Keep the generated examples and checks for review
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: CitroGX-1.1-3DSX
+          path: build-3ds/*.3dsx
+          if-no-files-found: error
+          retention-days: 14
+      - name: Build retained layers with two command lists
+        run: |
+          cmake -S . -B build-3ds -DCITROGX_SHORT_QUEUE=ON
+          cmake --build build-3ds --target offscreen_3dsx
+      - name: Check the portable paths and a Core-only consumer configuration
+        run: |
+          cmake -S . -B build-3ds -DCITROGX_SCALAR=ON -DCITROGX_HD=OFF
+          cmake --build build-3ds --target contracts_3dsx canvas_3dsx snes_train_3dsx

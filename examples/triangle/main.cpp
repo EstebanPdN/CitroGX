@@ -37,7 +37,7 @@ bool draw(float angle) {
 int main() {
     gfxInit(GSP_BGR8_OES, GSP_RGB565_OES, false);
     consoleInit(GFX_BOTTOM, nullptr);
-    std::printf("\x1b[2;2HCitroGX Engine 1.0\x1b[4;2HVertex colors\x1b[7;2HA      Pause or "
+    std::printf("\x1b[2;2HCitroGX Engine 1.1\x1b[4;2HVertex colors\x1b[7;2HA      Pause or "
                 "resume\x1b[9;2HSTART  Exit");
     if (!gx::start()) {
         std::printf("\x1b[12;2HRenderer startup failed.");

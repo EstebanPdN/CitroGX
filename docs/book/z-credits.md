@@ -1,6 +1,6 @@
 # Credits
 
-**EstebanPdN made CitroGX Engine 1.0 and this book.\
+**EstebanPdN made CitroGX Engine and this book.\
 This project was developed with the help of OpenAI Codex and Claude Code.**
 
 ## The games

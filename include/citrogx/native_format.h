@@ -43,6 +43,7 @@ enum ImageFlag : std::uint8_t {
     ImageWholeT = 4,   // Use the full stored height for texture coordinates.
     ImageTiles = 8,    // CPU tiles. Each 8 x 8 block becomes a 4 x 4 premultiplied RGBA8 tile.
     ImageNumbers = 16, // CPU data. One byte per texel in top-down row order.
+    ImageGuardMip = 64, // Exclude the 8-wide tail of tall ETC1 chains on PICA.
     ImageBlended = 32, // Enable mipmap blending with minFilter 4 or 5.
 };
 
@@ -210,7 +211,11 @@ enum class Factor : std::uint32_t {
     SourceAlpha,
     OneMinusSourceAlpha,
     DestinationAlpha,
-    OneMinusDestinationAlpha
+    OneMinusDestinationAlpha,
+    ConstantColor,
+    OneMinusConstantColor,
+    ConstantAlpha,
+    OneMinusConstantAlpha
 };
 // Front faces wind clockwise. Skip draws with Cull::Both before submission.
 enum class Cull : std::uint32_t { None = 0, Back = 1, Front = 2, Both = 3 };

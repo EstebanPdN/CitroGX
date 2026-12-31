@@ -87,6 +87,15 @@ The two factors for alpha are separate. This gives the target a fourth channel f
 
 The chip rounds each of the two products before it adds them. If the color of a layer is below 43 and its alpha is 3, the layer adds nothing, because the product goes to zero. For a slow change, calculate the last color and draw it one time. Do not draw many thin layers.
 
+### Give a masked sprite one opacity
+
+Let the alpha test reject transparent texels. To fade the other texels together, select
+`native::Factor::ConstantAlpha` for the source and `native::Factor::OneMinusConstantAlpha`
+for the destination. Set `Surface::blendColor` to `0x66000000` for 40% opacity (102/255).
+The alpha test still sees the alpha from the combiner. The blend uses the high byte of
+the constant. For different factors on red, green and blue, use `ConstantColor` and
+`OneMinusConstantColor`. Pack the bytes as `0xAABBGGRR`, with red in the low byte.
+
 ## The stencil
 
 Each pixel has 8 bits that have no meaning for the hardware. A draw can compare them, count with them, or set one of them. The screen does not show them.

@@ -169,6 +169,28 @@ The next table lists the usual faults.
 
 *Table 32.2. The first three faults come from the filter of the texture unit.*
 
+## Two screens
+
+Open GSP with `gfxInit(GSP_BGR8_OES, GSP_BGR8_OES, false)`. Use `startDual()` and check that it returns true. Do not call `consoleInit()` or swap the buffers yourself. For a text console, use the single-screen example in [Chapter 12](12-first-triangle.md).
+
+Each step starts on the top LCD. Call `selectScreen(Screen::Bottom)` inside the step. If it returns true, the next draw goes to the bottom LCD. Each selection sets the full viewport and scissor, an identity camera and no zone. Use this projection for touch coordinates in pixels.
+
+```cpp
+constexpr float panel[4][4]{
+    {2.f / 320, 0, 0, -1}, {0, -2.f / 240, 0, 1}, {}, {0, 0, 0, 1}};
+gx::flat(panel);
+```
+
+The top left pixel is (0, 0). The last pixel is (319, 239). Read the stylus with `hidTouchRead()`. The [orbit example](../../examples/dual_screen/main.cpp) uses the direction from the center of the panel.
+
+Use `clearColor()` for the initial color of each screen. Both screens start clear, even if you draw on only one. You can switch back with `selectScreen(Screen::Top)`. Each LCD keeps its own depth and marks. The two cameras can use the same slot. They have separate history for the middle picture.
+
+`readPicture()`, `readMarks()` and `askDepth()` use the selected LCD. The final captures use `capture()` for the top and `captureBottom()` for the bottom. Wait for the last presentation with `awaitLatest()` before you capture a stationary pair.
+
+Use `copyPicture()`, `keepPicture()`, `silhouette()` and `post()` on the top LCD. The engine ignores these commands on the bottom LCD. End a silhouette pass with `picture()` before you select a screen. Mist on the lower LCD uses the direct path.
+
+A map or a menu that seldom changes does not need `startDual()`. After `start()`, call `lowerScreen()` one time inside a step, draw the panel, and call `upperScreen()`. Set the camera after each of the two calls. The lower LCD shows 320 × 240 RGB565 pixels, and it keeps its picture in all steps without this call. Use it at most in every second refresh. If only the lower screen changes, call `keepUpper()`, and the upper LCD also keeps its picture. Do not make copies or depth questions on this lower screen.
+
 <!-- navigation -->
 
 ---

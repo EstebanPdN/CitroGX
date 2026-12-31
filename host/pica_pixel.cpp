@@ -245,9 +245,8 @@ void Gpu::raster(const Corner& a, const Corner& b0, const Corner& c0) {
                 f.depth *= back;
             }
             f.depth = std::clamp(f.depth, 0.f, 1.f);
-            u8* primary = &f.primary.r;
             for (unsigned k = 0; k < 4; ++k) {
-                primary[k] = byte(int(at(Primary + k, w) * back + kNoise));
+                f.primary[k] = byte(int(at(Primary + k, w) * back + kNoise));
             }
             float uv[3][2]{}, levels[3]{};
             for (unsigned u = 0; u < 3; ++u) {
@@ -427,8 +426,7 @@ Color Gpu::sample(const Texture& t, float u, float v, float level) const {
                          texel(t, l, ix, iy + 1, fine), texel(t, l, ix + 1, iy + 1, fine)};
         std::array<int, 4> sum;
         for (unsigned k = 0; k < 4; ++k) {
-            const auto part = [&](const Color& q) { return int((&q.r)[k]); };
-            sum[k] = filter(part(c[0]), part(c[1]), part(c[2]), part(c[3]), partX, partY);
+            sum[k] = filter(c[0][k], c[1][k], c[2][k], c[3][k], partX, partY);
         }
         return sum;
     };
@@ -494,7 +492,7 @@ void Gpu::combine(Fragment& f) const {
             const int part[4]{c.a, c.r, c.g, c.b};
             const unsigned one = o >= 12 ? 3 : o >= 8 ? 2 : o >= 4 ? 1 : 0;
             for (unsigned k = 0; k < 3; ++k) {
-                const int v = o < 2 ? (&c.r)[k] : part[one];
+                const int v = o < 2 ? c[k] : part[one];
                 rgb[i][k] = o & 1 ? 255 - v : v;
             }
             const int part2[4]{d.a, d.r, d.g, d.b}, v = part2[p >> 1];
@@ -506,7 +504,7 @@ void Gpu::combine(Fragment& f) const {
         const auto outside = [&](unsigned i) { return (source >> 4 * i & 15) < 7; };
         if (s && (op == 4 || op == 8 || op == 9) && outside(0) && outside(1) && outside(2)) {
             for (unsigned k = 0; k < 3; ++k) {
-                const int v = (&previous.r)[k];
+                const int v = previous[k];
                 rgb[2][k] = operand >> 8 & 1 ? 255 - v : v;
             }
         }
@@ -542,7 +540,7 @@ void Gpu::combine(Fragment& f) const {
         }
         for (unsigned k = 0; k < 3; ++k) {
             const int v = op == 6 || op == 7 ? dot : work(op, rgb[0][k], rgb[1][k], rgb[2][k]);
-            (&out.r)[k] = byte(v << (scale & 3));
+            out[k] = byte(v << (scale & 3));
         }
         const int v = op == 7 ? dot : work(alphaOp, alpha[0], alpha[1], alpha[2]);
         out.a = byte(v << (scale >> 16 & 3));
@@ -602,7 +600,7 @@ void Gpu::fog(Fragment& f) const {
     const float start = float(fog_[n] >> 13 & 0x7FF), step = float(signExtend(fog_[n] & 0x1FFF, 13));
     const float share = std::clamp((start + step * part) / 2047, 0.f, 1.f);
     for (unsigned i = 0; i < 3; ++i) {
-        u8& v = (&f.result.r)[i];
+        u8& v = f.result[i];
         v = byte(int(float(v) * share + float(c >> 8 * i & 255) * (1 - share)));
     }
 }
@@ -612,14 +610,14 @@ Color Gpu::blend(Color source, Color old) const {
     Color out;
     if (!(registers_[ColorOperation] >> 8 & 1)) {
         for (unsigned k = 0; k < 4; ++k) {
-            (&out.r)[k] = u8(logicResult(registers_[LogicOperation], (&source.r)[k], (&old.r)[k]));
+            out[k] = u8(logicResult(registers_[LogicOperation], source[k], old[k]));
         }
         return out;
     }
     const u32 how = registers_[BlendFunction], fixed = registers_[BlendColor];
     const u8 constant[4]{u8(fixed), u8(fixed >> 8), u8(fixed >> 16), u8(fixed >> 24)};
     const auto factor = [&](unsigned kind, unsigned k) -> int {
-        const int s = (&source.r)[k], d = (&old.r)[k];
+        const int s = source[k], d = old[k];
         const int value[8]{0, s, d, source.a, old.a, constant[k], constant[3], 0};
         if (kind == 14) {
             return k == 3 ? 255 : std::min<int>(source.a, 255 - old.a);
@@ -628,7 +626,7 @@ Color Gpu::blend(Color source, Color old) const {
     };
     for (unsigned k = 0; k < 4; ++k) {
         const bool alpha = k == 3;
-        const int s = (&source.r)[k], d = (&old.r)[k];
+        const int s = source[k], d = old[k];
         const int left = product(s, factor(how >> (alpha ? 24 : 16) & 15, k)),
                   right = product(d, factor(how >> (alpha ? 28 : 20) & 15, k));
         int v;
@@ -649,7 +647,7 @@ Color Gpu::blend(Color source, Color old) const {
             v = std::max(s, d);
             break;
         }
-        (&out.r)[k] = byte(v);
+        out[k] = byte(v);
     }
     return out;
 }
@@ -732,7 +730,7 @@ void Gpu::fragment(const Target& t, Fragment& f, const Texture (&units)[3], cons
         Color out = blend(f.result, old);
         for (unsigned k = 0; k < 4; ++k) {
             if (!(channels >> k & 1)) {
-                (&out.r)[k] = (&old.r)[k];
+                out[k] = old[k];
             }
         }
         pack(t.format, out, bytes);

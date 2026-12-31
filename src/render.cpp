@@ -1,4 +1,5 @@
 #include "citrogx/hand.hpp"
+#include "citrogx/detail/transfer.hpp"
 #include "citrogx/cadence.hpp"
 #include "citrogx/zone.hpp"
 #include "citrogx/audit.hpp"
@@ -17,13 +18,20 @@
 
 extern const unsigned char citrogxVertexPrograms[];
 extern const unsigned int citrogxVertexPrograms_size;
+extern const unsigned char citrogxN64Programs[];
+extern const unsigned int citrogxN64Programs_size;
 
 namespace citrogx {
 namespace {
 
 // Keep the current record, the worker record and its previous pose.
-constexpr unsigned kSteps = 3, kLists = 4;
-constexpr std::size_t kStepBytes = 1536 * 1024, kListWords = 160 * 1024;
+constexpr unsigned kSteps = 3;
+#ifdef CITROGX_SHORT_QUEUE
+constexpr unsigned kLists = 2;
+#else
+constexpr unsigned kLists = 4;
+#endif
+std::size_t gStepBytes, gListWords; // The room of one step and of one list.
 constexpr double kTicksPerMs = 268111.856;
 
 // Keep camera values for interpolation.
@@ -51,10 +59,20 @@ struct Views {
     Last entries[8];
     unsigned count, step;
 };
-Views gViews[2][unsigned(Slot::Count)];
+Views gViews[2][2 * unsigned(Slot::Count)]; // Separate camera history for each LCD.
 unsigned gStep;     // Current recording index.
 unsigned gPictures; // Include the open step.
-bool gInStep;
+bool gInStep, gBottom, gInSilhouette;
+bool lowerPass() {
+    return gInStep && gRecords[gStep % kSteps].isLower();
+}
+bool onBottom() {
+    return gBottom || lowerPass();
+}
+unsigned screenWidth() {
+    return onBottom() ? device::kBottomWidth : device::kScreenWidth;
+}
+unsigned gUpperEnd; // One past the last submitted upper picture, excluding lower-only steps.
 const Surface* gKept;            // Last shallow copy in this step.
 const Zone* gZone;               // Null disables the mask.
 const Surface *gWhole, *gParted; // Cache the original and masked surfaces.
@@ -124,9 +142,11 @@ void makeTargetQuads(Vertex* corner) {
 }
 
 // Build the shared images, the quad indices and the vertex programs.
-bool makeFixed() {
-    constexpr unsigned kImages = 7 + device::kCopies + device::kGlows;
-    constexpr std::size_t kRecords = 512, kRamp = 256 * 8 * 2, kWhite = 8 * 8 * 2,
+bool makeFixed(bool n64, bool specialize) {
+    gFixed.n64Paths = n64 && specialize;
+    const int paths = n64 ? (specialize ? 2 : 0) : 1;
+    constexpr unsigned kImages = 10 + device::kCopies + device::kGlows;
+    constexpr std::size_t kRecords = 640, kRamp = 256 * 8 * 2, kWhite = 8 * 8 * 2,
                           kIndices = kQuads * 6 * 2;
     static_assert(kImages * sizeof(native::Image) <= kRecords);
     constexpr auto size = kRecords + kRamp + kWhite + kIndices + kTargetQuads * 4 * sizeof(Vertex);
@@ -185,6 +205,10 @@ bool makeFixed() {
         image(PixelFormat::RGBA8, 8, 9, device::copyPlace(unsigned(Copy::Sharp)));
     gFixed.copies[unsigned(Copy::Depth)] =
         image(PixelFormat::RGBA8, 8, 9, device::copyPlace(unsigned(Copy::Depth)), false);
+    gFixed.plane = image(PixelFormat::RGBA8, 8, 9, device::copyPlace(unsigned(Copy::Sharp)), false);
+    auto* soft = static_cast<const u8*>(device::copyPlace(unsigned(Copy::Soft)));
+    gFixed.layer[0] = image(PixelFormat::RGBA8, 7, 7, soft, false);
+    gFixed.layer[1] = image(PixelFormat::RGBA8, 7, 7, soft ? soft + 128 * 128 * 4 : nullptr, false);
     gFixed.silhouettes = image(PixelFormat::RGBA4, 8, 9, device::silhouettePlace());
     gFixed.mist = image(PixelFormat::RGBA8, device::kMistX, device::kMistY, device::mistPlace());
     gFixed.color = image(PixelFormat::RGBA8, 8, 9, device::colorPlace());
@@ -199,11 +223,13 @@ bool makeFixed() {
     constexpr unsigned kRoom = 2048;
     std::vector<u32> spare(kRoom);
     gFixed.program.resize(kRoom);
-    const unsigned words = citrogxProgramWords(citrogxVertexPrograms, citrogxVertexPrograms_size, 0,
-                                               gFixed.program.data(), kRoom, &gFixed.entry[0]);
+    const void* file = n64 ? citrogxN64Programs : citrogxVertexPrograms;
+    const unsigned fileSize = n64 ? citrogxN64Programs_size : citrogxVertexPrograms_size;
+    const unsigned words =
+        citrogxProgramWords(file, fileSize, 0, paths, gFixed.program.data(), kRoom, &gFixed.entry[0]);
     gFixed.program.resize(words);
-    return words && citrogxProgramWords(citrogxVertexPrograms, citrogxVertexPrograms_size, 1,
-                                        spare.data(), kRoom, &gFixed.entry[1]);
+    return words &&
+           citrogxProgramWords(file, fileSize, 1, paths, spare.data(), kRoom, &gFixed.entry[1]);
 }
 
 void (*gCostLine)(const char*);
@@ -258,6 +284,18 @@ void drawSlowly(unsigned picture) {
     std::free(cost);
 }
 
+// The transfer unit cannot take fewer rows than this. Tile them in place for the copy unit.
+void tilePlane(u32* rows, unsigned count) {
+    static u32 strip[256 * 8]; // Only the builder uses it.
+    if (detail::transfers(256, count)) {
+        return;
+    }
+    for (unsigned y = 0; y < count; y += 8, rows += std::size(strip)) {
+        std::memcpy(strip, rows, sizeof strip);
+        detail::tile(rows, strip, 256, 8, [](u32 texel) { return texel; });
+    }
+}
+
 void work(void*) {
     Painter painter(gFixed);
     gVideo = &painter.video();
@@ -271,6 +309,9 @@ void work(void*) {
             return;
         }
         const Record& r = gRecords[n % kSteps];
+        if (r.plane) {
+            tilePlane(static_cast<u32*>(r.plane), r.rows);
+        }
         device::flush(r.vertexStart(), r.vertexSize());
         for (unsigned part = 0; part < r.pictures; ++part) {
             const unsigned picture = r.firstPicture + part;
@@ -283,15 +324,21 @@ void work(void*) {
             if (device::stalled()) {
                 break;
             }
-            u32* memory = gListMemory + picture % kLists * kListWords;
-            Words words(memory, memory + kListWords);
+            u32* memory = gListMemory + picture % kLists * gListWords;
+            Words words(memory, memory + gListWords);
             const u64 start = svcGetSystemTick();
-            const bool slowly = gCostPictures;
+            const bool slowly = gCostPictures && !r.offscreen && !r.plane && !r.drawsLower;
             if (slowly) {
                 painter.notes = gNotes =
                     static_cast<const Entry**>(std::calloc(Painter::kNotes, sizeof(Entry*)));
             }
             gCount = painter.paint(r, part + 1 < r.pictures, !part, words);
+            if (r.plane && gCount.parts) {
+                auto& p = gCount.part[0];
+                p.plane = r.plane;
+                p.firstRow = r.firstRow;
+                p.rows = r.rows;
+            }
             if (u32* audit = gAuditMemory.load()) {
                 for (unsigned i = 0; i < gCount.parts; ++i) {
                     auto& p = gCount.part[i];
@@ -310,7 +357,7 @@ void work(void*) {
             LightLock_Lock(&gStatsLock);
             gStats = stats;
             LightLock_Unlock(&gStatsLock);
-            const bool last = part + 1 == r.pictures;
+            const bool last = part + 1 == r.pictures, upper = !r.keepsUpper && !gCount.keepsUpper;
             if (slowly) {
                 drawSlowly(picture);
                 painter.notes = nullptr;
@@ -318,7 +365,8 @@ void work(void*) {
                 gCostPictures = gCostPictures - 1;
             } else {
                 device::submit(picture, gVideo->loads(), gVideo->loadCount(), gCount.part, gCount.parts,
-                               r.firstQuestion, last ? r.questions : 0, buildMs, !last);
+                               r.firstQuestion, last && upper ? r.questions : 0, buildMs, !last,
+                               upper && !r.offscreen);
             }
         }
         gBuilt = n + 1;
@@ -359,6 +407,18 @@ void keepLists(void (*sink)(unsigned, unsigned, const std::uint32_t*, std::size_
     device::keepLists(sink, pictures);
 }
 
+// Drop every pointer into step memory.
+static void forgetStep() {
+    gKept = nullptr;
+    gZone = nullptr;
+    gWhole = gParted = nullptr;
+    gQuads = nullptr;
+    gQuadsLeft = 0;
+    gQuadEntry = nullptr;
+    gOrigin[0] = gOrigin[1] = gOrigin[2] = 0;
+    gWorld = &gUnitWorld;
+}
+
 static void releaseResources() {
     device::stop();
     if (gFixedMemory) {
@@ -373,6 +433,11 @@ static void releaseResources() {
     if (gStepMemory) {
         device::releaseLinear(gStepMemory);
     }
+    // A draw after stop() gets no memory. It must not write into the block that was just released.
+    for (Record& r : gRecords) {
+        r.place(nullptr, 0);
+    }
+    forgetStep();
     gStepMemory = gFixedMemory = nullptr;
     gListMemory = nullptr;
     gFixed = {};
@@ -400,16 +465,26 @@ static u64 gWaitTicks;
 static ProjectionCheck gProjection;
 static float viewportWidth, viewportHeight;
 
-bool start(void (*report)(const char*), bool post) {
-    if (gThread || device::stalled()) {
+Record& openRecord() {
+    return record();
+}
+
+static bool startWith(void (*report)(const char*), bool post, bool n64, bool dual,
+                      const n64::Room& room = {}, bool specialize = false) {
+    // A list needs the vertex programs, the state and a clear before its first draw.
+    if (gThread || device::stalled() || room.stepBytes < 64 * 1024 || room.listWords < 16 * 1024 ||
+        room.stepBytes > (SIZE_MAX / kSteps & ~std::size_t(127)) ||
+        room.listWords > (SIZE_MAX / (kLists * sizeof(u32)) & ~std::size_t(31))) {
         return false;
     }
-    if (!device::start(report, post)) {
+    gStepBytes = (room.stepBytes + 127) & ~std::size_t(127);
+    gListWords = (room.listWords + 31) & ~std::size_t(31);
+    if (!device::start(report, post, dual, !n64)) {
         return false;
     }
-    gStepMemory = device::linear(kSteps * kStepBytes, 128);
-    gListMemory = static_cast<u32*>(device::linear(kLists * kListWords * 4, 128));
-    if (!gStepMemory || !gListMemory || !makeFixed()) {
+    gStepMemory = device::linear(kSteps * gStepBytes, 128);
+    gListMemory = static_cast<u32*>(device::linear(kLists * gListWords * 4, 128));
+    if (!gStepMemory || !gListMemory || !makeFixed(n64, specialize)) {
         releaseResources();
         return false;
     }
@@ -423,14 +498,14 @@ bool start(void (*report)(const char*), bool post) {
     viewportWidth = viewportHeight = 0;
     picturesForStep(30);
     for (unsigned i = 0; i < kSteps; ++i) {
-        gRecords[i].place(static_cast<u8*>(gStepMemory) + i * kStepBytes, kStepBytes);
+        gRecords[i].place(static_cast<u8*>(gStepMemory) + i * gStepBytes, gStepBytes);
     }
     for (auto& bank : gViews) {
         for (auto& slot : bank) {
             slot.count = 0;
         }
     }
-    gStep = gPictures = 0;
+    gStep = gPictures = gUpperEnd = 0;
     gBuilt = 0;
     gStop = false;
     gInStep = false;
@@ -448,12 +523,26 @@ bool start(void (*report)(const char*), bool post) {
     return true;
 }
 
+bool start(void (*report)(const char*), bool post) {
+    return startWith(report, post, false, false);
+}
+
+bool startDual(void (*report)(const char*), bool post) {
+    return startWith(report, post, false, true);
+}
+bool n64::start(void (*report)(const char*), const Room& room) {
+    return startWith(report, false, true, false, room);
+}
+bool n64::startSpecialized(void (*report)(const char*), const Room& room) {
+    return startWith(report, false, true, false, room, true);
+}
+
 bool auditLists() {
     if (!gThread) {
         return false;
     }
     if (!gAuditMemory.load()) {
-        gAuditMemory = static_cast<u32*>(device::linear(kLists * kListWords * 4, 128));
+        gAuditMemory = static_cast<u32*>(device::linear(kLists * gListWords * 4, 128));
     }
     return gAuditMemory.load() != nullptr;
 }
@@ -497,7 +586,7 @@ bool captureBetween(std::uint8_t* rows) {
 }
 
 bool awaitLatest() {
-    const unsigned sent = gInStep ? record().firstPicture : gPictures;
+    const unsigned sent = gUpperEnd;
     if (!sent) {
         return false;
     }
@@ -572,19 +661,22 @@ void beginStep(unsigned pictures) {
         return;
     }
     r.empty();
+    gBottom = gInSilhouette = false;
     r.firstPicture = gPictures;
     r.pictures = pictures;
     gPictures += pictures;
-    gKept = nullptr;
-    gZone = nullptr;
-    gWhole = gParted = nullptr;
-    gQuads = nullptr;
-    gQuadsLeft = 0;
-    gQuadEntry = nullptr;
-    gOrigin[0] = gOrigin[1] = gOrigin[2] = 0;
-    gWorld = &gUnitWorld;
+    forgetStep();
     gCopies = 0;
     gInStep = true;
+}
+
+bool endOffscreenStep() {
+    if (!gInStep || record().pictures != 1 || record().drawsLower || record().keepsUpper) {
+        return false;
+    }
+    record().offscreen = true;
+    endStep();
+    return true;
 }
 
 void endStep() {
@@ -592,9 +684,25 @@ void endStep() {
         return;
     }
     gInStep = false;
-    gLost += record().lost;
+    Record& r = record();
+    if (r.keepsUpper) { // One picture for the lower screen, or none.
+        r.pictures = r.drawsLower && r.pictures ? 1 : 0;
+        gPictures = r.firstPicture + r.pictures;
+    } else if (r.pictures && !r.offscreen) {
+        gUpperEnd = gPictures;
+    }
+    gLost += r.lost;
     ++gStep;
     LightSemaphore_Release(&gHanded, 1);
+}
+
+void dropStep() {
+    if (gInStep) {
+        Record& r = record();
+        r.keepsUpper = true;
+        r.drawsLower = false;
+        endStep();
+    }
 }
 
 void finish() {
@@ -612,7 +720,10 @@ unsigned refreshes() {
     return device::refreshes();
 }
 void waitRefresh(unsigned count) {
-    device::waitRefresh(count);
+    // The refresh counter does not advance while the renderer is stopped.
+    if (gThread) {
+        device::waitRefresh(count);
+    }
 }
 
 unsigned step() {
@@ -670,8 +781,9 @@ void camera(Slot slot, const Matrix& view, const float projection[4][4]) {
     if (!e) {
         return;
     }
-    Views& current = gViews[gStep & 1][unsigned(slot)];
-    const Views& previous = gViews[(gStep & 1) ^ 1][unsigned(slot)];
+    const unsigned index = unsigned(slot) + (onBottom() ? unsigned(Slot::Count) : 0);
+    Views& current = gViews[gStep & 1][index];
+    const Views& previous = gViews[(gStep & 1) ^ 1][index];
     if (current.step != gStep) {
         current.count = 0;
         current.step = gStep;
@@ -787,6 +899,25 @@ void flat(const float projection[4][4]) {
     gWorld = &gUnitWorld;
 }
 
+bool selectScreen(Screen screen) {
+    if (!gInStep || gInSilhouette || lowerPass() || screen > Screen::Bottom ||
+        (screen == Screen::Bottom && !device::screen(true).color)) {
+        return false;
+    }
+    if (!record().add<Entry>(screen == Screen::Bottom ? Kind::Bottom : Kind::Top)) {
+        return false;
+    }
+    ++gEyes;
+    gBottom = screen == Screen::Bottom;
+    viewportWidth = float(screenWidth());
+    viewportHeight = device::kScreenHeight;
+    gOrigin[0] = gOrigin[1] = gOrigin[2] = 0;
+    gEyePlace[0] = gEyePlace[1] = gEyePlace[2] = 0;
+    gWorld = &gUnitWorld;
+    zone(nullptr);
+    return true;
+}
+
 void viewport(float x, float y, float width, float height) {
     viewportWidth = width;
     viewportHeight = height;
@@ -804,14 +935,14 @@ void scissor(int x, int y, int width, int height) {
     }
     const auto right = std::int64_t(x) + width;
     const auto bottom = std::int64_t(y) + height;
-    if (width <= 0 || height <= 0 || right <= 0 || bottom <= 0 || x >= int(device::kScreenWidth) ||
+    if (width <= 0 || height <= 0 || right <= 0 || bottom <= 0 || x >= int(screenWidth()) ||
         y >= int(device::kScreenHeight)) {
         e->x = e->y = e->width = e->height = 0;
         return;
     }
-    const int x0 = std::clamp(x, 0, int(device::kScreenWidth) - 1),
+    const int x0 = std::clamp(x, 0, int(screenWidth()) - 1),
               y0 = std::clamp(y, 0, int(device::kScreenHeight) - 1);
-    const int x1 = int(std::min<std::int64_t>(right, device::kScreenWidth)),
+    const int x1 = int(std::min<std::int64_t>(right, screenWidth())),
               y1 = int(std::min<std::int64_t>(bottom, device::kScreenHeight));
     e->x = std::int16_t(x0), e->y = std::int16_t(y0), e->width = std::int16_t(x1 - x0),
     e->height = std::int16_t(y1 - y0);
@@ -1121,7 +1252,7 @@ MovingVertex* mistQuads(const Surface* surface, unsigned count) {
         return nullptr;
     }
     // Group the overlay separately so it never inherits other batched quads.
-    if (gDirectMist || !gFixed.mist || count < 48) {
+    if (onBottom() || gDirectMist || !gFixed.mist || count < 48) {
         return quads<MovingVertex>(surface, world(), count);
     }
     auto* v = static_cast<MovingVertex*>(vertexBytes(4 * count * sizeof(MovingVertex)));
@@ -1138,6 +1269,9 @@ bool postReady() {
     return gFixed.glow[device::kGlows - 1];
 }
 void post(const Post& settings) {
+    if (onBottom()) {
+        return;
+    }
     // Clamp to the range of a combiner constant. Reject a value that is not a number.
     const auto limit = [](float v, float most) { return v > 0 ? std::min(v, most) : 0.f; };
     Post p = settings;
@@ -1156,7 +1290,7 @@ void post(const Post& settings) {
 }
 
 void copyPicture(Copy copy, float x, float y, float width, float height, bool keep) {
-    if (copy >= Copy::Count || gCopies == kMostCopies || !(width > 0 && height > 0)) {
+    if (onBottom() || copy >= Copy::Count || !gFixed.copies[unsigned(copy)] || gCopies == kMostCopies || !(width > 0 && height > 0)) {
         return;
     }
     auto* e = record().add<CopyEntry>(Kind::Copy);
@@ -1171,7 +1305,7 @@ void copyPicture(Copy copy, float x, float y, float width, float height, bool ke
 }
 
 void keepPicture(void* pixels) {
-    if (!pixels) {
+    if (onBottom() || !pixels) {
         return;
     }
     if (auto* e = record().add<ReadEntry>(Kind::Read)) {
@@ -1184,24 +1318,92 @@ static void clearEntry(std::uint32_t rgba) {
     if (auto* e = record().add<ClearEntry>(Kind::Clear)) {
         e->rgba = rgba;
     }
-    viewport(0, 0, device::kScreenWidth, device::kScreenHeight);
-    scissor(0, 0, device::kScreenWidth, device::kScreenHeight);
+    viewport(0, 0, screenWidth(), device::kScreenHeight);
+    scissor(0, 0, screenWidth(), device::kScreenHeight);
     flat(kUpright);
 }
 void emptyPicture() {
-    clearEntry(record().clear);
+    clearEntry(lowerPass() ? record().lowerClear : gBottom ? record().bottomClear : record().clear);
 }
 void emptyPicture(const std::uint8_t (&rgba)[4]) {
     clearEntry(u32(rgba[0]) << 24 | u32(rgba[1]) << 16 | u32(rgba[2]) << 8 | rgba[3]);
 }
-static void silhouetteEntry(unsigned number) {
+static bool silhouetteEntry(unsigned number) {
     ++gEyes;
     if (auto* e = record().add<SilhouetteEntry>(Kind::Silhouette)) {
         e->number = std::uint8_t(number);
+        gInSilhouette = number != kSilhouettes;
+        return true;
+    }
+    return false;
+}
+bool lowerScreen(std::uint32_t rgba) {
+    Record& r = record();
+    if (!gInStep || gInSilhouette || r.drawsLower || device::screen(true).color || !device::lowerBuffers()) {
+        return false;
+    }
+    ++gEyes;
+    gQuadEntry = nullptr;
+    r.drawsLower = true;
+    r.lowerClear = rgba;
+    r.select(true);
+    return true;
+}
+void upperScreen() {
+    if (!lowerPass()) {
+        return;
+    }
+    ++gEyes;
+    gQuadEntry = nullptr;
+    record().select(false);
+}
+void keepUpper() {
+    if (gInStep && !device::screen(true).color) {
+        record().keepsUpper = true;
     }
 }
+const std::uint16_t* lowerPicture() {
+    return device::lowerPixels();
+}
+
+std::uint32_t* planeRows(unsigned firstRow, unsigned rows) {
+    if (!gInStep || !gFixed.plane || record().pictures != 1 || record().plane || !rows ||
+        ((firstRow | rows) & 7) || firstRow >= 512 || rows > 512 - firstRow) {
+        return nullptr;
+    }
+    auto* p = static_cast<u8*>(vertexBytes(rows * 1024 + native::kGpuAlign - 32));
+    if (!p) {
+        return nullptr;
+    }
+    p += -reinterpret_cast<std::uintptr_t>(p) & (native::kGpuAlign - 1);
+    record().plane = p;
+    record().firstRow = firstRow;
+    record().rows = rows;
+    return reinterpret_cast<std::uint32_t*>(p);
+}
+
+const native::Image* planeImage() {
+    return gFixed.plane;
+}
+
+bool beginLayer(unsigned slot) {
+    if (!gInStep || onBottom() || record().pictures != 1 ||
+        slot > 1 || !gFixed.layer[slot]) {
+        return false;
+    }
+    if (!silhouetteEntry(kLayerCell + slot)) {
+        return false;
+    }
+    flat(kUpright);
+    return true;
+}
+
+const native::Image* layerImage(unsigned slot) {
+    return slot < 2 ? gFixed.layer[slot] : nullptr;
+}
+
 void silhouette(unsigned number) {
-    if (number >= kSilhouettes) {
+    if (onBottom() || number >= kSilhouettes || !gFixed.silhouettes) {
         return;
     }
     static constexpr native::Look look =
@@ -1215,7 +1417,9 @@ void silhouette(unsigned number) {
     }
 }
 void picture() {
-    silhouetteEntry(kSilhouettes);
+    if (!onBottom()) {
+        silhouetteEntry(kSilhouettes);
+    }
 }
 const native::Image* silhouettes() {
     return gFixed.silhouettes;
@@ -1223,12 +1427,13 @@ const native::Image* silhouettes() {
 
 unsigned askDepth(float x, float y) {
     Record& r = record();
-    if (r.questions == kMostDepths) {
+    if (!gInStep || lowerPass() || r.keepsUpper || !std::isfinite(x) || !std::isfinite(y) ||
+        r.questions == kMostDepths) {
         return ~0u;
     }
-    const unsigned column = unsigned(std::clamp(x, 0.f, float(device::kScreenWidth - 1))),
+    const unsigned column = unsigned(std::clamp(x, 0.f, float(screenWidth() - 1))),
                    row = unsigned(std::clamp(y, 0.f, float(device::kScreenHeight - 1)));
-    const unsigned question = device::ask(column, row);
+    const unsigned question = device::ask(column, row, gBottom);
     if (!r.questions++) {
         r.firstQuestion = question;
     }
@@ -1239,7 +1444,7 @@ bool depthAnswer(unsigned question, std::uint32_t& depth) {
 }
 
 void readPicture(std::uint16_t* pixels) {
-    if (!pixels) {
+    if (!gInStep || lowerPass() || !pixels) {
         return;
     }
     if (auto* e = record().add<ReadEntry>(Kind::Read)) {
@@ -1247,8 +1452,8 @@ void readPicture(std::uint16_t* pixels) {
     }
 }
 void readMarks(std::uint32_t* pixels, unsigned firstColumn, unsigned columns) {
-    if (!pixels || !columns || (firstColumn | columns) % 8 || firstColumn >= device::kScreenWidth ||
-        columns > device::kScreenWidth - firstColumn) {
+    if (!gInStep || lowerPass() || !pixels || !columns || (firstColumn | columns) % 8 || firstColumn >= screenWidth() ||
+        columns > screenWidth() - firstColumn) {
         return;
     }
     if (auto* e = record().add<ReadEntry>(Kind::Read)) {
@@ -1265,6 +1470,9 @@ bool drawn(unsigned step) {
     const unsigned back = gStep - step;
     if (back > kSteps || (back == kSteps && gInStep)) {
         return true; // A later step has reused the record.
+    }
+    if (back > gStep) {
+        return true; // lastUse() before the first step of a session. No list uses anything.
     }
     const Record& r = gRecords[step % kSteps];
     return int(device::listsDone() - (r.firstPicture + r.pictures)) >= 0;
@@ -1291,29 +1499,47 @@ bool stopped() {
 }
 
 void clearColor(std::uint32_t rgba) {
-    record().clear = rgba;
+    if (lowerPass()) {
+        record().lowerClear = rgba;
+    } else {
+        (gBottom ? record().bottomClear : record().clear) = rgba;
+    }
 }
 
 void* mark() {
     // Do not merge new quads into a batch before the mark.
     gQuadEntry = nullptr;
-    return record().end();
+    auto* m = keep<Record::Mark>();
+    if (m) {
+        *m = record().mark();
+    }
+    return m;
 }
 void rewind(void* mark) {
     if (!mark) {
         return;
     }
     ++gEyes;
-    record().cut(static_cast<Entry**>(mark));
+    record().rewind(*static_cast<const Record::Mark*>(mark));
     gQuadEntry = nullptr;
     gCopies = 0;
+    gBottom = gInSilhouette = false;
     for (const Entry* e = record().first; e; e = e->next) {
         gCopies += e->kind == Kind::Copy;
+        if (e->kind == Kind::Top || e->kind == Kind::Bottom) {
+            gBottom = e->kind == Kind::Bottom;
+        } else if (e->kind == Kind::Silhouette) {
+            gInSilhouette = static_cast<const SilhouetteEntry*>(e)->number != kSilhouettes;
+        }
     }
 }
 
 bool capture(std::uint8_t* pixels) {
     return pixels && device::capture(pixels);
+}
+
+bool captureBottom(std::uint8_t* pixels) {
+    return pixels && device::capture(pixels, false, true);
 }
 
 Numbers numbers(bool startInterval) {

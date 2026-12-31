@@ -139,7 +139,7 @@ void print() {
 int main() {
     unsigned steps = 0;
     return play(
-        "\x1b[2;2HCitroGX Engine 1.0"
+        "\x1b[2;2HCitroGX Engine 1.1"
         "\x1b[4;2HL, R        Scene\x1b[5;2HX           Time\x1b[6;2HA           Bloom"
         "\x1b[7;2HB           Corners\x1b[8;2HY           Light\x1b[9;2HUp, Down    Layers"
         "\x1b[10;2HCircle Pad  Camera\x1b[11;2HSTART       Exit"

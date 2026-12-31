@@ -72,6 +72,7 @@ u32 vramSpaceFree(void);
 u32 linearSpaceFree(void);
 u32 osConvertVirtToPhys(const void* p); /* The console address. Zero outside both memories. */
 Result GSPGPU_FlushDataCache(const void* p, u32 size); /* No effect on a computer. */
+Result GSPGPU_InvalidateDataCache(const void* p, u32 size); /* No effect on a computer. */
 
 /* Vertex programs. */
 typedef struct {
@@ -140,6 +141,7 @@ PrintConsole* consoleInit(gfxScreen_t screen, PrintConsole* console); /* Text go
 void gspWaitForVBlank(void);
 void hidScanInput(void);
 u32 hidKeysDown(void);
+u32 hidKeysHeld(void);
 void hidCircleRead(circlePosition* position); /* Always at the middle. */
 bool aptMainLoop(void);                       /* False after the number of calls in hostFrames(). */
 

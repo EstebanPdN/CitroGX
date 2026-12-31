@@ -20,21 +20,24 @@ get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 file(MAKE_DIRECTORY "${shader_dir}")
 add_custom_command(
-    OUTPUT "${shader_dir}/programs.cpp" "${shader_dir}/scene_paths.inc"
-    BYPRODUCTS "${shader_dir}/programs.shbin"
+    OUTPUT "${shader_dir}/programs.cpp" "${shader_dir}/scene_paths.inc" "${shader_dir}/n64_paths.inc"
+    BYPRODUCTS "${shader_dir}/programs.shbin" "${shader_dir}/n64.shbin"
     COMMAND "${CITROGX_PICASSO}" -o "${shader_dir}/programs.shbin"
             src/shaders/scene.v.pica src/shaders/hand.v.pica
+    COMMAND "${CITROGX_PICASSO}" -o "${shader_dir}/n64.shbin"
+            src/shaders/n64.v.pica src/shaders/hand.v.pica
     COMMAND "${Python3_EXECUTABLE}" -IB tools/scene_paths.py "${shader_dir}"
     WORKING_DIRECTORY "${root}"
     DEPENDS "${root}/src/shaders/scene.v.pica" "${root}/src/shaders/hand.v.pica"
+            "${root}/src/shaders/n64.v.pica"
             "${root}/tools/scene_paths.py" "${root}/tools/pica_shader_paths.py"
     COMMENT "Check and pack the PICA200 vertex programs"
     VERBATIM
 )
 
-# Use every engine source except the console device. New files in src/ join the build.
+# The device and the standalone canvas both own a libctru GX queue on 3DS.
 file(GLOB engine CONFIGURE_DEPENDS "${root}/src/*.cpp" "${root}/src/*.c")
-list(REMOVE_ITEM engine "${root}/src/device.cpp")
+list(REMOVE_ITEM engine "${root}/src/device.cpp" "${root}/src/canvas.cpp" "${root}/src/raster.cpp" "${root}/src/quads.cpp")
 file(GLOB pica CONFIGURE_DEPENDS pica*.cpp)
 add_library(citrogx_host STATIC
     ${engine}
@@ -44,7 +47,7 @@ add_library(citrogx_host STATIC
     picture.cpp
     shader.cpp
     "${shader_dir}/programs.cpp"
-    "${shader_dir}/scene_paths.inc"
+    "${shader_dir}/scene_paths.inc" "${shader_dir}/n64_paths.inc"
 )
 target_compile_features(citrogx_host PUBLIC cxx_std_20)
 target_include_directories(citrogx_host
@@ -60,7 +63,7 @@ target_link_libraries(citrogx_scenes PUBLIC citrogx_host)
 target_compile_options(citrogx_scenes PRIVATE -Wall -Wextra)
 
 # Each example keeps its own main(). run.cpp calls it and saves the last picture.
-foreach(example IN ITEMS triangle cube materials effects)
+foreach(example IN ITEMS triangle cube materials effects dual_screen)
     set(source "${root}/examples/${example}/main.cpp")
     set_source_files_properties("${source}" PROPERTIES COMPILE_DEFINITIONS main=example)
     add_executable(${example} run.cpp "${source}")

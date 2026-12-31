@@ -21,6 +21,11 @@ using u32 = std::uint32_t;
 
 struct Color {
     u8 r, g, b, a;
+
+    // The four fields are separate objects. A pointer to r cannot index the other three.
+    static constexpr u8 Color::*channels[]{&Color::r, &Color::g, &Color::b, &Color::a};
+    constexpr u8& operator[](unsigned i) { return this->*channels[i]; }
+    constexpr u8 operator[](unsigned i) const { return this->*channels[i]; }
 };
 
 // Map console addresses to host blocks. Map one block twice for a physical and a virtual address.
@@ -115,8 +120,8 @@ public:
     const Counters& counters() const { return counters_; }
     // Each unsupported feature adds one line, once.
     const std::vector<std::string>& missing() const { return missing_; }
-    // Each cache rule that a list breaks adds one line, once. The model has no caches, so its picture
-    // stays correct where a console can show old texels.
+    // Each rule that a list or a transfer breaks adds one line, once. The model has no caches and
+    // completes each job. Its picture stays correct where a console shows old texels or stops.
     const std::vector<std::string>& broken() const { return broken_; }
 
     // Set these to observe a frame. Return false from onDraw to skip the draw.

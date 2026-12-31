@@ -109,14 +109,17 @@ class ShaderPacking(unittest.TestCase):
         self.shader = self.directory / "programs.shbin"
         self.paths = self.directory / "scene_paths.inc"
         self.source = self.directory / "programs.cpp"
+        # The N64 file has eight specialized paths plus the original code.
+        self.models = shader_binary(SCENE, [mov(0, 0), END])
+        (self.directory / "n64.shbin").write_bytes(self.models)
 
     def test_pack_preserves_binary_and_selects_each_scene_path(self):
         batch = [mov(0, 0), END]
         data = shader_binary(SCENE, batch)
         self.shader.write_bytes(data)
         scene.pack(self.directory)
-        initializer = self.source.read_text().split("{", 1)[1].split("}", 1)[0]
-        self.assertEqual(bytes(map(int, re.findall(r"\d+", initializer))), data)
+        files = [part.split("}", 1)[0] for part in self.source.read_text().split("{")[1:]]
+        self.assertEqual([bytes(map(int, re.findall(r"\d+", f))) for f in files], [data, self.models])
         paths = self.paths.read_text()
         cases = {
             int(key, 16): int(entry)
@@ -135,6 +138,27 @@ class ShaderPacking(unittest.TestCase):
                 for unit, source in enumerate((16, 2, 3)):
                     expected.append(mov(2 + unit, source if units & (1 << unit) else 32))
                 self.assertEqual(list(scene.selected(code, entry, len(code), mask)), expected + [END])
+
+    def test_n64_keeps_original_and_resolves_every_flag_combination(self):
+        base = [INIT]
+        for bit in range(4):
+            base.extend([ifu(bit, len(base) + 2, 1), mov(bit, 0), mov(bit, 1)])
+        base.extend([mov(4, 3), END])
+        batch = [mov(0, 0), END]
+        binary = self.directory / "n64.shbin"
+        binary.write_bytes(shader_binary(base, batch))
+        dest = self.directory / "n64_paths.inc"
+        scene.n64_paths(binary, dest)
+        entries, body = dest.read_text().split("#else")
+        entries = [int(i) for i in re.findall(r"\d+", entries.split("{")[1])]
+        self.assertEqual(len(entries), 8)
+        words = [int(w, 16) for w in re.findall(r"0x[0-9a-f]{8}", body)]
+        self.assertEqual(words[:len(base + batch)], base + batch)
+        for mode, start in enumerate(entries):
+            flags = mode | (8 if mode & 3 else 0)
+            expected = [INIT, *(mov(i, 0 if flags & (1 << i) else 1) for i in range(4)),
+                        mov(4, 3), END]
+            self.assertEqual(words[start:start + len(expected)], expected)
 
     def reject(self, data, reason):
         self.shader.write_bytes(data)

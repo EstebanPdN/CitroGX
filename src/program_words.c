@@ -1,11 +1,12 @@
 /* Compile this file with the libctru enum size. */
 #include "program_words.h"
 #include "scene_paths.inc"
+#include "n64_paths.inc"
 #include <stdlib.h>
 #include <string.h>
 
-unsigned citrogxProgramWords(const void* file, unsigned size, unsigned number, u32* out, unsigned room,
-                             u32* entry) {
+unsigned citrogxProgramWords(const void* file, unsigned size, unsigned number, int paths, u32* out,
+                             unsigned room, u32* entry) {
     if (!file || size < 8 || !out || !room || !entry || memcmp(file, "DVLB", 4)) {
         return 0;
     }
@@ -21,8 +22,11 @@ unsigned citrogxProgramWords(const void* file, unsigned size, unsigned number, u
     }
     u32 used = 0;
     u32* original = all->DVLP.codeData;
-    if (!all->DVLE || number >= all->numDVLE || !original || all->DVLP.codeSize != originalWords ||
-        memcmp(original, vertexCode, originalWords * sizeof(u32))) {
+    const u32 originalSize = all->DVLP.codeSize;
+    u32* expanded = paths == 2 ? n64VertexCode : vertexCode;
+    const u32 base = paths == 2 ? n64OriginalWords : originalWords;
+    if (!all->DVLE || number >= all->numDVLE || !original ||
+        (paths && (originalSize != base || memcmp(original, expanded, base * sizeof(u32))))) {
         goto done;
     }
 
@@ -34,8 +38,10 @@ unsigned citrogxProgramWords(const void* file, unsigned size, unsigned number, u
     }
 
     /* All entries use the same code and operand descriptors. */
-    all->DVLP.codeData = vertexCode;
-    all->DVLP.codeSize = sizeof vertexCode / sizeof *vertexCode;
+    if (paths) {
+        all->DVLP.codeData = expanded;
+        all->DVLP.codeSize = (paths == 2 ? sizeof n64VertexCode : sizeof vertexCode) / sizeof(u32);
+    }
     shaderProgram_s program;
     if (R_FAILED(shaderProgramInit(&program))) {
         goto restore;
@@ -64,7 +70,7 @@ release:
     shaderProgramFree(&program);
 restore:
     all->DVLP.codeData = original;
-    all->DVLP.codeSize = originalWords;
+    all->DVLP.codeSize = originalSize;
     if (buffer != out) {
         free(buffer);
     }
