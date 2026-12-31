@@ -4,11 +4,15 @@ project(CitroGX VERSION 1.0.0 LANGUAGES C CXX)
 option(CITROGX_HOST_TESTS "Build the host tests only" OFF)
 if(CITROGX_HOST_TESTS)
     enable_testing()
-    add_executable(contracts tests/contracts.cpp)
+    add_executable(contracts tests/contracts.cpp src/ds/uniforms.cpp)
     target_compile_features(contracts PRIVATE cxx_std_20)
     target_include_directories(contracts PRIVATE include src)
     add_test(NAME contracts COMMAND contracts)
     find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
+    foreach(module IN ITEMS controls geometry program sequence textures)
+        add_test(NAME ds_${module} COMMAND "${Python3_EXECUTABLE}" -IB
+                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/ds_${module}.py")
+    endforeach()
     add_test(NAME shaders COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/shaders.py")
 
     # The picture tests need picasso from devkitPro to assemble the vertex programs.
@@ -45,6 +49,7 @@ add_custom_command(
     VERBATIM
 )
 
+add_subdirectory(src/ds)
 add_library(citrogx STATIC
     src/bounds.cpp
     src/device.cpp
@@ -63,7 +68,7 @@ target_compile_features(citrogx PUBLIC cxx_std_20)
 target_include_directories(citrogx PUBLIC include PRIVATE "${shader_dir}")
 target_compile_options(citrogx PRIVATE -Wall -Wextra
     "$<$<COMPILE_LANGUAGE:CXX>:-fno-rtti;-fno-strict-aliasing>")
-target_link_libraries(citrogx PUBLIC ctru m)
+target_link_libraries(citrogx PUBLIC CitroGX::DS ctru m)
 
 option(CITROGX_EXAMPLE "Build the examples" ${PROJECT_IS_TOP_LEVEL})
 if(CITROGX_EXAMPLE)

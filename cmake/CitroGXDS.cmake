@@ -1,0 +1,13 @@
+# Also usable by ports that vendor just the DS modules and the public headers.
+function(citrogx_add_ds source include_root)
+    if(NOT NINTENDO_3DS)
+        message(FATAL_ERROR "The CitroGX DS queue requires the devkitPro 3DS toolchain")
+    endif()
+    get_filename_component(ds_sources "${source}" DIRECTORY)
+    add_library(citrogx_ds STATIC "${source}" "${ds_sources}/uniforms.cpp")
+    add_library(CitroGX::DS ALIAS citrogx_ds)
+    target_compile_features(citrogx_ds PUBLIC cxx_std_17)
+    target_include_directories(citrogx_ds PUBLIC "${include_root}")
+    target_compile_options(citrogx_ds PRIVATE -Wall -Wextra -fno-rtti -fno-strict-aliasing)
+    target_link_libraries(citrogx_ds PUBLIC ctru m)
+endfunction()

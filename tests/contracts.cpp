@@ -6,6 +6,12 @@
 #include <citrogx/parameters.hpp>
 #include <citrogx/render.hpp>
 
+#include "ds_arithmetic.hpp"
+#include "ds_geometry.hpp"
+#include "ds_layers.hpp"
+#include "ds_lighting.hpp"
+#include "ds_mixer.hpp"
+#include "ds_submission.hpp"
 #include "matrix.hpp"
 #include "record.hpp"
 
@@ -635,6 +641,16 @@ int main() {
     RUN(materialRejectsInvalidIndices);
     RUN(materialStagesSelectTexturesAndFog);
     RUN(pixelStateSeparatesColorAlphaAndDepth);
+    RUN(checkDsArithmetic);
+    RUN(checkDsGeometry);
+    RUN(checkDsLayers);
+    RUN(checkDsLighting);
+    RUN(checkDsMixer);
+    RUN(checkDsRaster);
+    RUN(checkDsUniforms);
+#ifdef __3DS__
+    RUN(checkDsVideo);
+#endif
 #ifdef __3DS__
     std::printf("%u failures. Press START to exit.\n", failures);
     while (aptMainLoop()) {
