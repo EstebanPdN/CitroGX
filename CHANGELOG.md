@@ -40,6 +40,8 @@
 
 - Add ordered quad lists for a caller-owned GX queue. The new path supports a palette and mask, alpha replacement, stereo replay and two-pass pixel-center sampling. See [Ordered quads](docs/book/quads.md).
 - Add the [postcard](examples/quads/main.cpp) with command bounds checks and LCD readback for both eyes.
+- Add optional 400 × 240 and 320 × 240 output with `startDual()`, `selectScreen()` and `captureBottom()`. The existing `start()` leaves the lower LCD to the application. The native data format stays at version 3.
+- Add the `dual_screen` example with touch input and tests for paired output on the software PICA200.
 
 ## [1.0](https://github.com/EstebanPdN/CitroGX/releases/tag/v1.0) - 2026-12-28
 

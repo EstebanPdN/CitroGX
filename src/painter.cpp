@@ -2,7 +2,6 @@
 #include "painter_parts.hpp"
 #include "matrix.hpp"
 #include "citrogx/hand.hpp"
-#include "citrogx/mip_range.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -23,7 +22,7 @@ void Painter::start(u32 rgba) {
     Words& w = *w_;
     cellX_ = -1;
     uniformMask_ = 0;
-    target(device::screen());
+    target(device::screen(bottom_));
     w.one(reg::DepthFormat, 3); // 24 depth bits and 8 stencil bits.
     w.one(reg::PictureBlock32, 0);
     const u32 access[4]{15, 15, 3, 3};
@@ -88,6 +87,7 @@ void Painter::endList(device::After after, const ReadEntry* read) {
                                    read ? read->to : nullptr,
                                    read ? read->first : u16(0),
                                    read ? read->columns : u16(0)};
+    count_.part[count_.parts - 1].bottom = bottom_;
     listStart_ = w.at();
 }
 
@@ -158,7 +158,7 @@ void Painter::empty(u32 rgba) {
     for (unsigned c = 0; c < 4; ++c) {
         s.colors.color[0][c] = std::int16_t(rgba >> (24 - 8 * c) & 255);
     }
-    into(device::screen());
+    into(device::screen(bottom_));
     // Keep the quad inside the clip volume, and let the depth map write 0.
     static constexpr u32 far[2]{};
     w_->run(reg::DepthMapScale, far, 2);
@@ -332,7 +332,7 @@ void Painter::window(float x, float y, float width, float height) {
     const u32 v[4]{float24(w / 2), float31(2 / w) << 1, float24(h / 2), float31(2 / h) << 1};
     w_->run(reg::ViewportWidth, v, 4);
     int left = int(device::kScreenHeight) - int(y + height),
-        low = int(device::kScreenWidth) - int(x + width);
+        low = int(device::screen(bottom_).height) - int(x + width);
     if (small) {
         left = cellX_ + int(x), low = cellY_ + int(kSilhouetteSize) - int(y + height);
     }
@@ -343,13 +343,13 @@ void Painter::clip(const ScissorEntry& e) {
     scissor_ = e;
     clipSides();
     if (!e.width) { // Exclude the entire target.
-        const device::Target& t = cellX_ < 0 ? device::screen() : device::silhouettes();
+        const device::Target& t = cellX_ < 0 ? device::screen(bottom_) : device::silhouettes();
         const u32 none[3]{1, 0, u32(t.height - 1) << 16 | (t.width - 1u)};
         w_->run(reg::ScissorMode, none, 3);
         return;
     }
     unsigned left = device::kScreenHeight - unsigned(e.y + e.height),
-             low = device::kScreenWidth - unsigned(e.x + e.width);
+             low = device::screen(bottom_).height - unsigned(e.x + e.width);
     unsigned across = unsigned(e.height), up = unsigned(e.width);
     if (cellX_ >= 0) {
         left = unsigned(cellX_ + e.x), low = unsigned(cellY_ + int(kSilhouetteSize) - e.y - e.height);
@@ -436,7 +436,7 @@ void Painter::copy(const CopyEntry& c) {
     covers_[n] = cover(c.x, c.y, c.width, c.height);
     into(device::copyTarget(n));
     fill(s, kScreenCopy);
-    drawTo(cellX_ < 0 ? device::screen() : device::silhouettes());
+    drawTo(cellX_ < 0 ? device::screen(bottom_) : device::silhouettes());
     window(window_[0], window_[1], window_[2], window_[3]);
     clip(scissor_);
 }
@@ -468,7 +468,9 @@ Count Painter::paint(const Record& record, bool halfway, bool first, Words& out)
     ++stamp_;
     used_ = 0;
     video_.begin();
-    if (!out.room(fixed_.program.size() + kStartRoom + kFillRoom)) {
+    bottom_ = false;
+    const bool dual = device::screen(true).color != 0;
+    if (!out.room(fixed_.program.size() + kStartRoom + (dual ? 2 : 1) * kFillRoom)) {
         count_.overflow = true;
         if (out.room(10)) {
             endList(device::After::Nothing);
@@ -476,7 +478,15 @@ Count Painter::paint(const Record& record, bool halfway, bool first, Words& out)
         count_.words = unsigned(out.size());
         return count_;
     }
-    start(record.clear);
+    // Clear both even if the application omits the lower pass this frame.
+    if (dual) {
+        bottom_ = true;
+        start(record.bottomClear);
+        bottom_ = false;
+        empty(record.clear);
+    } else {
+        start(record.clear);
+    }
     window(0, 0, device::kScreenWidth, device::kScreenHeight);
     ScissorEntry whole{};
     whole.width = device::kScreenWidth, whole.height = device::kScreenHeight;
@@ -490,6 +500,21 @@ Count Painter::paint(const Record& record, bool halfway, bool first, Words& out)
         const unsigned before = count_.draws;
         const Entry* const source = e;
         switch (e->kind) {
+        case Kind::Top:
+        case Kind::Bottom: {
+            bottom_ = e->kind == Kind::Bottom;
+            const device::Target& t = device::screen(bottom_);
+            drawTo(t);
+            // LCD targets are rotated. The row count is the visible width.
+            window(0, 0, t.height, device::kScreenHeight);
+            whole.width = t.height;
+            clip(whole);
+            static constexpr Eye identity{
+                kUnit, kUnit, {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}},
+                {},    false, true};
+            eye(identity);
+            break;
+        }
         case Kind::Camera:
             eye(*static_cast<const CameraEntry*>(e)->eye);
             break;

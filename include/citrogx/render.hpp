@@ -144,6 +144,15 @@ enum class Primitive : std::uint8_t { Triangles, Strip, Fan, Quads };
 // Callbacks can run on the worker thread. Copy data before return. Do not reenter the renderer.
 // Set post to reserve the VRAM for bloom and corner shade. See post.hpp.
 bool start(void (*report)(const char* line) = nullptr, bool post = false);
+// Own both LCDs until stop(). Do not use consoleInit or swap buffers on either LCD.
+// The original start() still leaves the bottom LCD to the application.
+bool startDual(void (*report)(const char* line) = nullptr, bool post = false);
+enum class Screen : std::uint8_t { Top, Bottom };
+// Each step starts on Top. Select a full viewport and scissor and an identity camera.
+// Return false outside a step, inside a silhouette, on allocation failure or for an unavailable LCD.
+// Screen copies, keepPicture, silhouettes and post effects are top-only. Mist draws directly below.
+bool selectScreen(Screen screen);
+
 // Report command lists for the next pictures and on a GPU stall. Count is in words.
 void keepLists(void (*sink)(unsigned picture, unsigned part, const std::uint32_t* words,
                             std::size_t count),
@@ -220,7 +229,7 @@ void camera(Slot slot, const Matrix& view, const float projection[4][4]);
 void flat(const float projection[4][4]); // Use an identity view. Vertex displacement still applies.
 unsigned eyes(); // State counter for step, camera, viewport, scissor and target changes.
 
-// Use pixels from the top left of the 400 x 240 screen. An empty scissor rejects all pixels.
+// Use pixels from the top left of the selected screen (400 x 240 or 320 x 240). An empty scissor rejects all pixels.
 void viewport(float x, float y, float width, float height);
 void scissor(int x, int y, int width, int height);
 
@@ -306,7 +315,7 @@ constexpr Place inSilhouette(unsigned number, float s, float t) {
     return {(float(number & 1) + s) * size / 256, (float(number >> 1) + 1 - t) * size / 512};
 }
 
-// Query the final picture at a screen pixel. Return ~0u if the step limit is reached.
+// Query the final picture at a pixel of the selected screen. Return ~0u if the step limit is reached.
 // Only the last 256 requests remain available.
 constexpr unsigned kMostDepths = 64;
 unsigned askDepth(float x, float y);
@@ -315,9 +324,9 @@ bool depthAnswer(unsigned question, std::uint32_t& depth);
 
 // Use linear memory for readbacks. Wait for drawn(stepId) before reading.
 // The renderer can drop requests when it reaches the command or copy limit.
-// Store 400 columns of 240 RGB565 pixels each, from bottom to top.
+// Store 400 (top) or 320 (bottom) columns of 240 RGB565 pixels each, from bottom to top.
 void readPicture(std::uint16_t* pixels);
-// Use multiples of eight for firstColumn and columns. Keep the nonempty range within 0 to 399.
+// Use multiples of eight for firstColumn and columns. Keep the nonempty range within the selected screen.
 // Allocate columns * kMarksColumn words.
 constexpr unsigned kMarksColumn = 256; // 32-bit words per column.
 void readMarks(std::uint32_t* pixels, unsigned firstColumn, unsigned columns);
@@ -329,7 +338,7 @@ unsigned lastUse();
 // Return false for an unsubmitted step or a stall while waiting.
 bool waitDrawn(unsigned step);
 
-void clearColor(std::uint32_t rgba); // Initial color for this step in 0xRRGGBBAA order.
+void clearColor(std::uint32_t rgba); // Initial color of the selected screen in 0xRRGGBBAA order.
 
 // Rewind only to a live mark in this step. This removes draw entries without freeing storage.
 // Set camera, viewport and scissor again.
@@ -339,13 +348,16 @@ void rewind(void* mark);
 // Copy 400 x 240 BGR pixels in bottom-up rows. Return false if the copy fails.
 constexpr std::size_t kCaptureBytes = 400 * 240 * 3;
 bool capture(std::uint8_t* pixels);
+// Same layout for the bottom LCD. Fail without writing if there is no dual picture.
+constexpr std::size_t kBottomCaptureBytes = 320 * 240 * 3;
+bool captureBottom(std::uint8_t* pixels);
 
 // Draw, storage and display counters can refer to different pictures.
 struct Numbers {
     unsigned timedPictures;       // Timed presentations since the last interval reset.
     float peakBuildMs, peakGpuMs; // Interval peaks, including intermediate pictures.
     float buildMs, gpuMs;         // Build and GPU time for the displayed picture.
-    float transferMs;             // Copy to the LCD buffer. Included in gpuMs.
+    float transferMs;             // Total for the active LCDs. Included in gpuMs.
     unsigned draws, triangles, culledTriangles, words, recordBytes, vertexBytes;
     unsigned pictures, late;   // Presented pictures and repeated refreshes.
     std::uint64_t refreshTick; // System tick at the last refresh.

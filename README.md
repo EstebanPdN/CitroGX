@@ -134,6 +134,29 @@ The last three scenes are part of [Effects](examples/effects/main.cpp). Try the 
 | **D-Pad Up** or **Down** | Add or remove one layer. |
 | **Circle Pad** | Move the camera around the scene. |
 
+## Use both screens
+
+<p align="center">
+  <img src="docs/images/dual-screen.png" width="400" alt="Azahar shows the moon above the planet on the right and its matching position on the touch radar">
+</p>
+
+The [dual screen example](examples/dual_screen/main.cpp) shows the same moon from two angles. Tap the radar to place the moon and pause. Press **A** to resume. Press **START** to exit. Build this example from the source on this branch. The v1.0 release has the first four examples.
+
+Call `gfxInit(GSP_BGR8_OES, GSP_BGR8_OES, false)`, then `gx::startDual()`. Check the result before entering the loop. Leave both LCDs to the engine. For a text console on the bottom LCD, keep using `gx::start()`.
+
+```cpp
+gx::beginStep(1);
+gx::clearColor(0x0C102AFF);
+// Draw the 400 × 240 scene here.
+if (gx::selectScreen(gx::Screen::Bottom)) {
+    gx::clearColor(0x071C2CFF);
+    // Draw the 320 × 240 interface here.
+}
+gx::endStep();
+```
+
+Each step starts on the top LCD. Select `Screen::Top` to return to it in the same step. Selection resets the camera, viewport and scissor. It keeps the pixels and depth of each screen. The two LCDs share one presentation counter. See [chapter 32](docs/book/32-interface.md#two-screens) for coordinates and readback.
+
 ## One draw
 
 ```cpp

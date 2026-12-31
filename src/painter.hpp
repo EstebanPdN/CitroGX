@@ -156,7 +156,7 @@ private:
     Words* w_{};
     Count count_{};
     u32* listStart_{};
-    bool halfway_{}, first_{};
+    bool halfway_{}, first_{}, bottom_{};
 
     // Active camera.
     float projection_[4][4]{}; // Use the unrotated projection for culling.

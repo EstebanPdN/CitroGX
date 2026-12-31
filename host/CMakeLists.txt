@@ -60,7 +60,7 @@ target_link_libraries(citrogx_scenes PUBLIC citrogx_host)
 target_compile_options(citrogx_scenes PRIVATE -Wall -Wextra)
 
 # Each example keeps its own main(). run.cpp calls it and saves the last picture.
-foreach(example IN ITEMS triangle cube materials effects)
+foreach(example IN ITEMS triangle cube materials effects dual_screen)
     set(source "${root}/examples/${example}/main.cpp")
     set_source_files_properties("${source}" PROPERTIES COMPILE_DEFINITIONS main=example)
     add_executable(${example} run.cpp "${source}")

@@ -1,4 +1,4 @@
-#include "device.hpp"
+#include "bottom.hpp"
 
 #include <3ds.h>
 #include <algorithm>
@@ -15,8 +15,6 @@ extern u32 __ctru_linear_heap_size;
 namespace citrogx::device {
 namespace {
 
-constexpr unsigned kLcdBuffers = 3;
-constexpr unsigned kRow = 256; // Pad each 240-pixel row for texture access.
 constexpr std::size_t kBufferBytes = kRow * kScreenWidth * 4;
 constexpr std::size_t kLcdBytes = kScreenHeight * kScreenWidth * 3;
 constexpr double kTicksPerMs = 268111.856;
@@ -35,7 +33,7 @@ struct Job {
     void* read{}; // Destination for CPU reads.
     u32 readBytes{};
     const u32* audit{};
-    bool intermediate{};
+    bool intermediate{}, bottom{};
     float buildMs{};
 };
 
@@ -43,7 +41,7 @@ LightLock gLock = 1;
 bool gActive;
 LightEvent gListEvent[unsigned(Waiter::Count)];
 unsigned gRefreshes;
-constexpr unsigned kMostJobs = 2 * kMostParts + kMostLoads + 1; // Of one frame.
+constexpr unsigned kMostJobs = 2 * kMostParts + kMostLoads + 2; // Of one frame.
 Job gJobs[128];
 static_assert(4 * kMostJobs <= std::size(gJobs));
 unsigned gHead, gTail; // Next free slot and current job.
@@ -56,15 +54,16 @@ Result gSubmitError;
 void (*gReport)(const char*);
 
 void *gColor, *gDepth, *gCopy[kCopies], *gOutlines;
-float gListTime, gCopyTime;
+float gListTime, gCopyTime, gTransferTime;
 float gJobTime;
+Bottom gBottom;
 Target gScreen, gSilhouettes, gMist, gCopies[kCopies], gGlows[kGlows];
 void *gMistPixels, *gGlowPixels[kGlows];
 void* gLcd[kLcdBuffers];
 u32 gFree; // One bit per free LCD buffer.
 int gPrevious = -1, gShown = -1, gPending = -1, gFilling = -1;
 int gReady[kLcdBuffers];
-unsigned gReadyCount, gSwap, gShownBefore;
+unsigned gReadyCount, gSwap, gBottomSwap, gShownBefore;
 Times gTimes;
 // Count frame costs only after the LCD displays the buffer.
 PictureTime gCost[kLcdBuffers];
@@ -73,7 +72,7 @@ u32 gLinearPhysical;
 struct Question {
     u16 x, y;
     u32 depth;
-    bool answered;
+    bool answered, bottom;
 };
 Question gQuestions[256];
 unsigned gAsked;
@@ -85,7 +84,8 @@ void answerAll(unsigned first, unsigned count) {
             continue;
         }
         Question& q = gQuestions[n % std::size(gQuestions)];
-        const auto* p = static_cast<const u32*>(gDepth) + depthWord(q.x, q.y);
+        const auto* p =
+            static_cast<const u32*>(q.bottom ? gBottom.depth : gDepth) + depthWord(q.x, q.y);
         flush(p, sizeof *p);
         q.depth = 0xFFFFFF - (*const_cast<const volatile u32*>(p) & 0xFFFFFF);
         q.answered = true;
@@ -110,7 +110,8 @@ float milliseconds(u64 ticks) {
 
 // Keep the current buffer until the LCD accepts its replacement.
 void present() {
-    if (gspIsPresentPending(GSP_SCREEN_TOP)) {
+    if (gspIsPresentPending(GSP_SCREEN_TOP) ||
+        (gBottom.color && gspIsPresentPending(GSP_SCREEN_BOTTOM))) {
         return;
     }
     if (gPending >= 0) {
@@ -119,6 +120,9 @@ void present() {
         }
         gPrevious = gShown;
         gShown = gPending;
+        if (gBottom.color) {
+            gBottom.shown = gShown;
+        }
         gPending = -1;
         ++gTimes.shown;
     }
@@ -133,6 +137,12 @@ void present() {
     gSwap ^= 1;
     gspPresentBuffer(GSP_SCREEN_TOP, gSwap, gLcd[gPending], gLcd[gPending], kScreenHeight * 3,
                      GSP_BGR8_OES | BIT(6) | 3 << 8);
+    if (gBottom.color) {
+        void* p = gBottom.lcd[gPending];
+        gBottomSwap ^= 1; // Top-only sessions can advance gSwap independently.
+        gspPresentBuffer(GSP_SCREEN_BOTTOM, gBottomSwap, p, p, kScreenHeight * 3,
+                         GSP_BGR8_OES | 3 << 8);
+    }
 }
 
 void reportSubmissionError(void (*report)(const char*), Result error) {
@@ -157,7 +167,10 @@ void kick() {
         return;
     }
     Job& j = gJobs[gTail % std::size(gJobs)];
-    if (j.kind == JobKind::Transfer) {
+    if (j.bottom) {
+        // The top transfer reserved this slot. Never wait for another free slot here.
+        j.words[2] = u32(gBottom.lcd[gFilling]);
+    } else if (j.kind == JobKind::Transfer) {
         if (!gFree) {
             if (!gStarved) {
                 gStarted = svcGetSystemTick();
@@ -216,11 +229,20 @@ void onInterrupt(void* event) {
                 }
                 break;
             case JobKind::Transfer:
-                gCost[gFilling] = {j.buildMs, gListTime, gCopyTime, ms, j.intermediate, j.picture};
+                gTransferTime += ms;
+                if (gBottom.color && !j.bottom) {
+                    break; // The lower LCD transfer completes the pair.
+                }
+                gCost[gFilling] = {j.buildMs,     gListTime,      gCopyTime,
+                                   gTransferTime, j.intermediate, j.picture};
+                gTransferTime = 0;
                 gListTime = gCopyTime = 0;
                 gReady[gReadyCount++] = gFilling;
                 gFilling = -1;
-                present();
+                // Issue the two swaps together at VBlank, away from the next LCD latch.
+                if (!gBottom.color) {
+                    present();
+                }
                 break;
             }
             ++gTail;
@@ -340,6 +362,7 @@ void releaseGlows() {
 }
 
 void releaseBuffers() {
+    gBottom.release();
     // The LCD still reads the last buffer. Reuse it at the next start.
     for (int i = 0; i < int(kLcdBuffers); ++i) {
         if (i != gShown) {
@@ -413,11 +436,11 @@ bool allocateBuffers() {
 
 } // namespace
 
-bool start(void (*report)(const char*), bool post) {
+bool start(void (*report)(const char*), bool post, bool dual) {
     if (gActive || gStalled) {
         return false;
     }
-    if (!allocateBuffers()) {
+    if (!allocateBuffers() || (dual && !gBottom.allocate(gShown))) {
         releaseBuffers();
         if (report) {
             report("Cannot allocate the GPU buffers.\n");
@@ -432,6 +455,7 @@ bool start(void (*report)(const char*), bool post) {
         LightEvent_Init(&e, RESET_ONESHOT);
     }
     gHead = gTail = gNoted = gAsked = 0;
+    gTransferTime = gListTime = gCopyTime = 0;
     gListsDone = 0;
     gWaiting = 0;
     gStarved = false;
@@ -491,8 +515,8 @@ void stop() {
     reportSubmissionError(report, error);
 }
 
-const Target& screen() {
-    return gScreen;
+const Target& screen(bool bottom) {
+    return bottom ? gBottom.target : gScreen;
 }
 const Target& silhouettes() {
     return gSilhouettes;
@@ -574,14 +598,17 @@ void addList(unsigned picture, const u32* words, std::size_t count, bool last, u
 }
 // Copy a screen buffer to memory of the program.
 void addCopy(unsigned picture, const Part& p) {
-    const u32 color = u32(gColor), depth = u32(gDepth);
+    const u32 color = u32(p.bottom ? gBottom.color : gColor);
+    const u32 depth = u32(p.bottom ? gBottom.depth : gDepth);
+    const unsigned width = p.bottom ? kBottomWidth : kScreenWidth;
     if (p.after == After::Nothing || !p.to) {
         return;
     }
     if (p.after == After::Read) {
-        constexpr u32 bytes = kScreenWidth * kScreenHeight * 2;
+        const u32 bytes = width * kScreenHeight * 2;
         flush(p.to, bytes);
-        add({{0x01000103, color, u32(p.to), kWhole, kUsed, kToRgb565 | kNarrower, 0, 0},
+        add({{0x01000103, color, u32(p.to), width << 16 | kRow, width << 16 | kScreenHeight,
+              kToRgb565 | kNarrower, 0, 0},
              1u << GSPGPU_EVENT_PPF,
              JobKind::Copy,
              false,
@@ -591,7 +618,7 @@ void addCopy(unsigned picture, const Part& p) {
              p.to,
              bytes});
     } else if (p.after == After::ReadDepth) {
-        if (!p.columns || p.first >= kScreenWidth || p.columns > kScreenWidth - p.first) {
+        if (!p.columns || p.first >= width || p.columns > width - p.first) {
             return;
         }
         const u32 bytes = p.columns * kRow * 4;
@@ -623,6 +650,19 @@ void addTransfer(unsigned picture) {
          picture,
          0,
          0});
+    if (gBottom.color) {
+        constexpr u32 whole = kBottomWidth << 16 | kRow;
+        constexpr u32 used = kBottomWidth << 16 | kScreenHeight;
+        Job lower{{0x01000103, u32(gBottom.color), 0, whole, used, kToRgb8 | kNarrower, 0, 0},
+                  1u << GSPGPU_EVENT_PPF,
+                  JobKind::Transfer,
+                  false,
+                  picture,
+                  0,
+                  0};
+        lower.bottom = true;
+        add(lower);
+    }
 }
 
 bool validFrame(const Load* loads, unsigned loadCount, const Part* parts, unsigned count) {
@@ -648,7 +688,7 @@ void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part*
         return;
     }
     if (!validFrame(loads, loadCount, parts, count) ||
-        gHead - gTail + 1 + loadCount + 2 * count > std::size(gJobs)) {
+        gHead - gTail + (gBottom.color ? 2 : 1) + loadCount + 2 * count > std::size(gJobs)) {
         const auto report = gReport;
         stallLocked();
         LightLock_Unlock(&gLock);
@@ -789,10 +829,10 @@ bool submitSlowly(unsigned picture, const Load* loads, unsigned loadCount, const
     return true;
 }
 
-unsigned ask(unsigned x, unsigned y) {
+unsigned ask(unsigned x, unsigned y, bool bottom) {
     LightLock_Lock(&gLock);
     const unsigned question = gAsked++;
-    gQuestions[question % std::size(gQuestions)] = {u16(x), u16(y), 0, false};
+    gQuestions[question % std::size(gQuestions)] = {u16(x), u16(y), 0, false, bottom};
     LightLock_Unlock(&gLock);
     return question;
 }
@@ -872,7 +912,8 @@ Times times(bool startInterval) {
     return t;
 }
 
-bool capture(std::uint8_t* rows, bool intermediate) {
+bool capture(std::uint8_t* rows, bool intermediate, bool bottom) {
+    const unsigned width = bottom ? kBottomWidth : kScreenWidth;
     LightLock_Lock(&gLock);
     int n = gActive && gTimes.shown ? gShown : -1;
     if (n >= 0 && intermediate) {
@@ -884,15 +925,17 @@ bool capture(std::uint8_t* rows, bool intermediate) {
         }
     }
     // Keep the buffer out of the transfer queue until the copy is complete.
-    if (n < 0 || !rows || R_FAILED(GSPGPU_InvalidateDataCache(gLcd[n], kLcdBytes))) {
+    const auto* source = bottom ? gBottom.lcd : gLcd;
+    if (n < 0 || !rows || (bottom && !gBottom.color) ||
+        R_FAILED(GSPGPU_InvalidateDataCache(source[n], bottom ? kBottomLcdBytes : kLcdBytes))) {
         LightLock_Unlock(&gLock);
         return false;
     }
-    const auto* from = static_cast<const std::uint8_t*>(gLcd[n]);
-    for (unsigned x = 0; x < kScreenWidth; ++x) {
+    const auto* from = static_cast<const std::uint8_t*>(source[n]);
+    for (unsigned x = 0; x < width; ++x) {
         for (unsigned y = 0; y < kScreenHeight; ++y) {
             const std::uint8_t* p = from + (x * kScreenHeight + y) * 3;
-            std::uint8_t* q = rows + (y * kScreenWidth + x) * 3;
+            std::uint8_t* q = rows + (y * width + x) * 3;
             q[0] = p[0], q[1] = p[1], q[2] = p[2];
         }
     }
