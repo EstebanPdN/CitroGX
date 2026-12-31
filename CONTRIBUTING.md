@@ -27,6 +27,7 @@ python3 -IB tests/examples.py build/tests/host
 | --- | --- |
 | `gba_contracts` | C11 tests of the [GBA helpers](docs/gba.md) and generated control flow |
 | `contracts` | Memory of a step, matrices, texture formats and register words |
+| `snes_contracts` | Native operations shared with the Night train 3DS check |
 | `shaders` | The paths through the vertex programs, and programs with a fault |
 | `pictures` | Pixels of pictures from the software PICA200 |
 | `snes` | Portable checks for tiles, objects, row effects, windows, affine sampling, transfers, audio and fixed overlays |

@@ -288,7 +288,7 @@ success. Red means failure.
 
 The [source-port guide](../snes.md) maps tile, object, window, affine and
 color operations to the public C functions. It also describes which work
-belongs on ARM11, on PICA200 and on the build machine. Use `snes.3dsx`
+belongs on ARM11, on PICA200 and on the build machine. Use `snes_train.3dsx`
 to check the nine groups of operations with synthetic inputs.
 
 <!-- navigation -->

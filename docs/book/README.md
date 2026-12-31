@@ -42,6 +42,10 @@ How a recorded scene becomes a command list and a picture.
 | 19 | [The texture cache](19-texture-cache.md) | Textures come from a file into linear memory, but the GPU reads them faster from VRAM. |
 | 20 | [The software PICA200](20-software-pica.md) | The repository has a PICA200 in 2,000 lines of C++. |
 
+Supplement · [Ordered quads on PICA200](quads.md) covers the direct 2D command writer and stereo replay.
+
+Supplement · [Native SNES operations](snes.md) shows how to draw a scene from source data. The [equivalence index](snes-equivalents.md) lists the chip operations, 44 Super FX destinations and the division of work between the port and CitroGX.
+
 ## Part III. The effects
 
 How six combiner stages make light, water, shadow and glow.

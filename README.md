@@ -88,6 +88,16 @@ The PICA200 has no programmable pixel shaders. The book shows how to make each e
 | **Bloom** | The bright pixels go to a small target. Draws with an offset make them wide, and a last draw adds them. | [26](docs/book/26-bloom.md) |
 | **Ambient occlusion** | The depth buffer shows where the corners are. Seven small draws make them darker. | [27](docs/book/27-occlusion.md) |
 
+### Ordered 2D drawing
+
+[QuadList](docs/book/quads.md) writes PICA200 lists for games that supply their own draw order and GX queue. Build [quads](examples/quads/main.cpp) from source to check both views of a postcard in Azahar. The lower screen reports the pixel comparisons.
+
+### Native operations for SNES ports
+
+[Start with the integration guide](docs/book/snes.md) or [look up a source operation](docs/book/snes-equivalents.md). The optional C++20 headers cover video memory, planar tiles, OBJ data, scanline effects, fixed-point projection and ordered spans. Native entry points, timing and audio port helpers connect them to a translated game.
+
+Build [Night train](examples/snes/main.cpp) from source. It generates the scene locally and compares **96,000 LCD pixels per eye** with an integer reference in Azahar. It needs no cartridge or external artwork.
+
 ## Examples
 
 The examples generate all shapes and textures. You need no game files.
@@ -208,6 +218,8 @@ target_link_libraries(port PRIVATE CitroGX::CitroGX)
 | :--- | :--- |
 | [gba.h](include/citrogx/gba.h) | Use the optional [GBA helpers](docs/gba.md) |
 | [canvas.h](include/citrogx/canvas.h) | Submit native 2D meshes and transfer either LCD |
+| [snes.hpp](include/citrogx/snes.hpp) | Use the optional operations for translated SNES ports |
+| [quads.hpp](include/citrogx/quads.hpp) | Draw ordered 2D layers with a caller-owned GX queue |
 | [render.hpp](include/citrogx/render.hpp) | Record steps, cameras, meshes, batches and copies of the screen |
 | [hand.hpp](include/citrogx/hand.hpp) | Write a material in C++ |
 | [post.hpp](include/citrogx/post.hpp) | Add bloom, ambient occlusion and light above white |
@@ -242,7 +254,7 @@ The book shows how the 3DS draws a picture. It breaks down real frames from two 
 | [include/citrogx](include/citrogx) | The public headers |
 | [src](src) | The engine and its vertex programs |
 | [host](host) | The software PICA200 and the computer build |
-| [examples](examples) | Four scene examples and two 3DS pixel checks |
+| [examples](examples) | Scene examples, native port modules and pixel checks |
 | [tests](tests) | Tests of the formats, the vertex programs and the pictures |
 | [include/citrogx/ds](include/citrogx/ds) and [src/ds](src/ds) | Native Nintendo DS port modules and 3DS video queue |
 | [docs/book](docs/book) | The source of the book |

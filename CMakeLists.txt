@@ -47,6 +47,11 @@ endfunction()
 option(CITROGX_HOST_TESTS "Build the host tests only" OFF)
 if(CITROGX_HOST_TESTS)
     enable_testing()
+    add_executable(snes_contracts tests/snes.cpp)
+    target_compile_features(snes_contracts PRIVATE cxx_std_20)
+    target_include_directories(snes_contracts PRIVATE include)
+    target_compile_options(snes_contracts PRIVATE -Wall -Wextra)
+    add_test(NAME snes_contracts COMMAND snes_contracts)
     add_executable(contracts tests/contracts.cpp src/ds/uniforms.cpp)
     citrogx_lua50(contracts examples/lua50/demo.json)
     citrogx_lua50(contracts tests/lua50_flow.json lua50_flow.inc)
@@ -105,6 +110,18 @@ add_custom_command(
     VERBATIM
 )
 
+add_custom_command(
+    OUTPUT "${shader_dir}/quads.inc"
+    BYPRODUCTS "${shader_dir}/quads.shbin"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${shader_dir}"
+    COMMAND "${CTR_PICASSO_EXE}" -o "${shader_dir}/quads.shbin" src/shaders/quads.v.pica
+    COMMAND "${CMAKE_COMMAND}" "-Dinput=${shader_dir}/quads.shbin" "-Doutput=${shader_dir}/quads.inc"
+            -P tools/quad_shader.cmake
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    DEPENDS src/shaders/quads.v.pica tools/quad_shader.cmake
+    VERBATIM
+)
+
 add_subdirectory(src/ds)
 ctr_add_shader_library(citrogx_canvas src/shaders/canvas.v.pica)
 dkp_add_embedded_binary_library(citrogx_canvas_bin citrogx_canvas)
@@ -115,6 +132,8 @@ dkp_add_embedded_binary_library(citrogx_raster_bin citrogx_raster)
 add_library(citrogx STATIC
     src/raster.cpp
     src/canvas.cpp
+    src/quads.cpp
+    "${shader_dir}/quads.inc"
     src/bounds.cpp
     src/device.cpp
     src/geometry.cpp
@@ -155,11 +174,16 @@ if(CITROGX_EXAMPLE)
     )
     target_link_libraries(scenes PUBLIC CitroGX::CitroGX)
     target_compile_options(scenes PRIVATE -Wall -Wextra)
-    foreach(example IN ITEMS triangle cube materials effects)
+    foreach(example IN ITEMS triangle cube materials effects quads)
         add_executable(${example} examples/${example}/main.cpp)
         target_link_libraries(${example} PRIVATE scenes)
         ctr_create_3dsx(${example} NOSMDH)
     endforeach()
+    add_executable(snes_train examples/snes/main.cpp)
+    target_include_directories(snes_train PRIVATE tests)
+    target_link_libraries(snes_train PRIVATE CitroGX::CitroGX)
+    target_compile_options(snes_train PRIVATE -Wall -Wextra)
+    ctr_create_3dsx(snes_train NOSMDH)
 endif()
 
 option(CITROGX_3DS_CONTRACTS "Build the contract checks as a standalone 3DSX" OFF)
