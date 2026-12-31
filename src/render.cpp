@@ -56,6 +56,7 @@ struct Views {
 Views gViews[2][unsigned(Slot::Count)];
 unsigned gStep;     // Current recording index.
 unsigned gPictures; // Include the open step.
+unsigned gUpperEnd; // One past the last submitted upper picture, excluding lower-only steps.
 bool gInStep;
 const Surface* gKept;            // Last shallow copy in this step.
 const Zone* gZone;               // Null disables the mask.
@@ -410,7 +411,9 @@ Record& openRecord() {
 
 static bool startWith(void (*report)(const char*), bool post, bool n64, const n64::Room& room = {}) {
     // A list needs the vertex programs, the state and a clear before its first draw.
-    if (gThread || device::stalled() || room.stepBytes < 64 * 1024 || room.listWords < 16 * 1024) {
+    if (gThread || device::stalled() || room.stepBytes < 64 * 1024 || room.listWords < 16 * 1024 ||
+        room.stepBytes > (SIZE_MAX / kSteps & ~std::size_t(127)) ||
+        room.listWords > (SIZE_MAX / (kLists * sizeof(u32)) & ~std::size_t(31))) {
         return false;
     }
     gStepBytes = (room.stepBytes + 127) & ~std::size_t(127);
@@ -441,7 +444,7 @@ static bool startWith(void (*report)(const char*), bool post, bool n64, const n6
             slot.count = 0;
         }
     }
-    gStep = gPictures = 0;
+    gStep = gPictures = gUpperEnd = 0;
     gBuilt = 0;
     gStop = false;
     gInStep = false;
@@ -515,7 +518,7 @@ bool captureBetween(std::uint8_t* rows) {
 }
 
 bool awaitLatest() {
-    const unsigned sent = gInStep ? record().firstPicture : gPictures;
+    const unsigned sent = gUpperEnd;
     if (!sent) {
         return false;
     }
@@ -614,6 +617,8 @@ void endStep() {
     if (r.keepsUpper) { // One picture for the lower screen, or none.
         r.pictures = r.drawsLower && r.pictures ? 1 : 0;
         gPictures = r.firstPicture + r.pictures;
+    } else if (r.pictures) {
+        gUpperEnd = gPictures;
     }
     gLost += r.lost;
     ++gStep;

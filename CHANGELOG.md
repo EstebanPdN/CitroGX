@@ -1,5 +1,12 @@
 # Changes
 
+## Unreleased
+
+- Add a [build-time converter](tools/n64/README.md) for a subset of Fast3D, F3DEX and F3DEX2. The optional N64 sample uses generated triangles.
+- Add native N64 mesh draws, a PICA200 vertex program, six-stage combiners, state for dynamic draws and version 2 N64 packs. The existing scene file version stays unchanged.
+- Add lower-screen draws, upper-screen retention and cancellation of an open step. Track the latest upper picture independently of lower-only updates.
+- Keep caller geometry in the model cache key. Read only the used bytes in the last row of a cropped tile.
+
 ## [1.0](https://github.com/EstebanPdN/CitroGX/releases/tag/v1.0) - 2026-12-28
 
 First public release. This edition replaces the original two-example build of 1.0 (`7ea3240`).

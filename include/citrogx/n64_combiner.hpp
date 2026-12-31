@@ -3,6 +3,7 @@
 #define CITROGX_N64_COMBINER_HPP
 
 #include "citrogx/n64.h"
+#include <cstdint>
 
 namespace citrogx::n64 {
 

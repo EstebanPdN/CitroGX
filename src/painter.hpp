@@ -219,6 +219,7 @@ private:
     float bias_{};
 
     // The N64 stage writes complete combiners. The other surfaces then send all their stages again.
+    const n64::Bank* n64Bank_{};
     const N64Material* n64Material_{};
     const N64State* n64State_{};
     const native::Image* n64Own_{};

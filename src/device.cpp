@@ -37,6 +37,7 @@ struct Job {
     const u32* audit{};
     bool intermediate{};
     float buildMs{};
+    bool endsLowerOnly{};
 };
 
 LightLock gLock = 1;
@@ -240,6 +241,9 @@ void onInterrupt(void* event) {
                 gFilling = -1;
                 present();
                 break;
+            }
+            if (j.endsLowerOnly) {
+                gListTime = gCopyTime = 0;
             }
             ++gTail;
             kick();
@@ -718,6 +722,8 @@ void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part*
         Job& transfer = gJobs[(gHead - 1) % std::size(gJobs)];
         transfer.buildMs = buildMs;
         transfer.intermediate = intermediate;
+    } else {
+        gJobs[(gHead - 1) % std::size(gJobs)].endsLowerOnly = true;
     }
     kick();
     LightLock_Unlock(&gLock);
@@ -908,7 +914,11 @@ bool lowerBuffers() {
 }
 const std::uint16_t* lowerPixels() {
     const int n = gLowerDone;
-    return n < 0 ? nullptr : static_cast<const std::uint16_t*>(gLower[n]);
+    constexpr auto bytes = kLowerWidth * kScreenHeight * sizeof(std::uint16_t);
+    if (n < 0 || R_FAILED(GSPGPU_InvalidateDataCache(gLower[n], bytes))) {
+        return nullptr;
+    }
+    return static_cast<const std::uint16_t*>(gLower[n]);
 }
 
 unsigned refreshes() {

@@ -53,10 +53,23 @@ u32 rgba(const std::uint8_t (&c)[4]) {
 
 namespace n64 {
 
+static bool validCombiners(const N64Combiner* table, unsigned count) {
+    if (!table || !count || count > 256) {
+        return false;
+    }
+    for (unsigned i = 0; i < count; ++i) {
+        const auto& c = table[i];
+        if (!c.count || c.count > N64_COMBINER_WORDS || c.count % 2 || c.stages > 6) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool openData(Bank& bank, const N64Pack* pack) {
     bank = {};
     if (!pack || reinterpret_cast<std::uintptr_t>(pack) % kGpuAlign || pack->magic != N64_PACK_MAGIC ||
-        pack->version != N64_PACK_VERSION) {
+        pack->version != N64_PACK_VERSION || pack->size < sizeof(N64Pack)) {
         return false;
     }
     const auto inside = [&](std::uint64_t start, std::uint64_t count, unsigned size, unsigned align) {
@@ -95,9 +108,8 @@ bool open(Bank& bank, const N64Pack* pack, const N64Tables& tables) {
     if (!openData(bank, pack)) {
         return false;
     }
-    if (pack->key != tables.key || !tables.combiners || !tables.combinerCount ||
-        tables.combinerCount > 256 || (tables.pixelCount && !tables.pixels) ||
-        tables.pixelCount >= N64_BY_LAYER - N64_MODES) {
+    if (pack->key != tables.key || !validCombiners(tables.combiners, tables.combinerCount) ||
+        (tables.pixelCount && !tables.pixels) || tables.pixelCount >= N64_BY_LAYER - N64_MODES) {
         bank = {};
         return false;
     }
@@ -114,7 +126,8 @@ bool open(Bank& bank, const N64Pack* pack) {
     const auto* materials = reinterpret_cast<const N64Material*>(base + pack->materialStart);
     const auto* fileParts = reinterpret_cast<const N64FilePart*>(base + pack->partStart);
     const auto* fileLists = reinterpret_cast<const N64FileList*>(base + pack->listStart);
-    bool good = pack->combinerCount && pack->combinerCount <= 256 &&
+    const auto* combiners = reinterpret_cast<const N64Combiner*>(base + pack->combinerStart);
+    bool good = validCombiners(combiners, pack->combinerCount) &&
                 pack->pixelCount < N64_BY_LAYER - N64_MODES;
     for (unsigned i = 0; i < pack->materialCount && good; ++i) {
         const N64Material& m = materials[i];
@@ -157,8 +170,7 @@ bool open(Bank& bank, const N64Pack* pack) {
     bank.materialCount = pack->materialCount;
     bank.lists = lists;
     bank.listCount = pack->listCount;
-    bank.tables = {pack->key, reinterpret_cast<const N64Combiner*>(base + pack->combinerStart),
-                   pack->combinerCount, reinterpret_cast<const N64Pixel*>(base + pack->pixelStart),
+    bank.tables = {pack->key, combiners, pack->combinerCount, reinterpret_cast<const N64Pixel*>(base + pack->pixelStart),
                    pack->pixelCount};
     fileLoaded(pack, pack->size);
     return true;
@@ -177,21 +189,26 @@ const Image* image(const Bank& bank, std::uint32_t number) {
 }
 
 const std::uint16_t* indices(const Bank& bank, const N64List& list) {
-    return bank.pack && list.flags & N64_LOOSE ? bank.indices + list.parts[0].firstIndex : nullptr;
+    if (!bank.pack || !(list.flags & N64_LOOSE) || !list.parts || !list.partCount) {
+        return nullptr;
+    }
+    const N64Part& part = list.parts[0];
+    return std::uint64_t(part.firstIndex) + part.indexCount <= bank.pack->indexCount
+               ? bank.indices + part.firstIndex
+               : nullptr;
 }
 
 // ---- Record ----
 
 static const N64State* kept(const N64State& state) {
-    static const N64State* last;
-    static unsigned lastStep = ~0u;
-    if (last && lastStep == step() && !std::memcmp(last, &state, sizeof state)) {
+    auto& last = openRecord().lastN64State;
+    if (last && !std::memcmp(last, &state, sizeof state)) {
         return last;
     }
     auto* copy = keep<N64State>();
     if (copy) {
         *copy = state;
-        last = copy, lastStep = step();
+        last = copy;
     }
     return copy;
 }
@@ -266,9 +283,10 @@ void Painter::n64Image(const N64Material& m, const Image* t) {
 
 void Painter::n64Material(const n64::Bank& bank, const N64Material& m, const N64State& s,
                           const Image* own) {
-    if (&m == n64Material_ && &s == n64State_ && own == n64Own_) {
+    if (&m == n64Material_ && &s == n64State_ && own == n64Own_ && &bank == n64Bank_) {
         return;
     }
+    n64Bank_ = &bank;
     n64Material_ = &m;
     n64State_ = &s;
     n64Own_ = own;
@@ -363,7 +381,11 @@ void Painter::n64Material(const n64::Bank& bank, const N64Material& m, const N64
         if (!(c.color[i] | c.alpha[i])) {
             continue;
         }
-        const u32 color = (value(c.color[i]) & 0xFFFFFF) | (value(c.alpha[i]) & 0xFF000000);
+        // One channel can be a literal while the other comes from the draw.
+        const u32 literal = c.words[6 * i + 4];
+        const u32 rgb = c.color[i] ? value(c.color[i]) : literal;
+        const u32 alpha = c.alpha[i] ? value(c.alpha[i]) : literal;
+        const u32 color = (rgb & 0xFFFFFF) | (alpha & 0xFF000000);
         if (!(constantMask_ >> i & 1) || constants_[i] != color) {
             constantMask_ |= 1u << i;
             constants_[i] = color;

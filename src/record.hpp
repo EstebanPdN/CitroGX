@@ -109,6 +109,7 @@ public:
         high_ = end_;
         first = nullptr;
         last_ = &first;
+        lastN64State = nullptr;
         lost = 0;
         clear = 0;
         questions = 0;
@@ -174,6 +175,7 @@ public:
     std::size_t vertexSize() const { return std::size_t(end_ - high_); }
     std::size_t recordSize() const { return std::size_t(low_ - base_); }
 
+    const N64State* lastN64State{}; // Belongs to this step only.
     Entry* first{};
     std::uint32_t clear{};
     Entry* lower{}; // The entries of the lower screen.

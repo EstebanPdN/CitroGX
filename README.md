@@ -72,6 +72,10 @@ The PICA200 has no programmable pixel shaders. The book shows how to make each e
 | **Bloom** | The bright pixels go to a small target. Draws with an offset make them wide, and a last draw adds them. | [26](docs/book/26-bloom.md) |
 | **Ambient occlusion** | The depth buffer shows where the corners are. Seven small draws make them darker. | [27](docs/book/27-occlusion.md) |
 
+## Native Nintendo 64 meshes
+
+The optional [Fast3D converter and example](tools/n64/README.md) prepare indexed meshes and materials on a computer. The 3DS draws the result with a dedicated PICA200 vertex program. Ports can also submit dynamic vertices and update the lower LCD. See [n64.hpp](include/citrogx/n64.hpp) for the runtime API.
+
 ## Examples
 
 The examples generate all shapes and textures. You need no game files.

@@ -127,7 +127,7 @@ public:
 
 private:
     struct Load {
-        Address from{}, palette{};
+        Address from{};
         u32 bytes{};
         u16 width{};      // Of the source image, for a tile of a larger image.
         u8 size{};
@@ -154,7 +154,8 @@ private:
         std::array<Tile, 8> tiles{};
         std::map<u16, Load> memory;
         Load source{};
-        Address palette{};
+        // RGBA5551 TLUT banks. CI4 selects one bank, CI8 spans all 16.
+        std::array<Address, 16> palettes{};
         u8 primitive[4]{}, environment[4]{}, fog[4]{};
         bool ownPrimitive{}, ownEnvironment{}, ownFog{}, ownFogRange{};
         s16 fogScale{}, fogStart{};
@@ -163,6 +164,9 @@ private:
         unsigned lightCount{1};
         std::array<Corner, 64> corners{};
     };
+    // One budget for a root and all its calls, including tail branches.
+    static constexpr unsigned kCommandLimit = 1u << 20;
+    unsigned remaining_{};
     static constexpr unsigned kLoose = ~0u;
     struct Part {
         unsigned material; // Or kLoose.
@@ -203,7 +207,7 @@ private:
     const Source& source_;
     Microcode code_;
     std::vector<List> lists_;
-    std::map<std::tuple<Address, bool, Address>, unsigned> listNumbers_;
+    std::map<std::tuple<Address, bool, u32, Address>, unsigned> listNumbers_;
     std::vector<N64Material> materials_;
     std::map<std::string, unsigned> materialNumbers_;
     std::vector<N64Combiner> combiners_;

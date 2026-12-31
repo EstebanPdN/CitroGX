@@ -6,6 +6,7 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include <stdexcept>
 
 namespace fast3d {
 namespace {
@@ -209,6 +210,9 @@ unsigned Converter::combinerOf(const State& s, bool grey, bool fogged, const Lis
                 bool taken = false;
                 for (unsigned k = 0; k < 3; ++k) {
                     const Operand q = operandOf(terms[k < read ? k : read - 1], a, grey);
+                    if (k < read && q.source == kUnit1) {
+                        warn(out, "a combiner needs a second sampled texture");
+                    }
                     stage.source |= q.source << (16 * a + 4 * k);
                     stage.operand |= q.operand << (12 * a + 4 * k);
                     if (usesConstant(terms[k < read ? k : read - 1])) {
@@ -272,7 +276,16 @@ u8 Converter::modeOf(const State& s) const {
 
 std::vector<u32> Converter::decode(Address from, Address palette, Format format, Size size,
                                    unsigned width, unsigned height, unsigned rowBytes) const {
-    const u8* p = source_.bytes(from, std::size_t(rowBytes) * height);
+    if (!width || !height || width > 1024 || height > 1024 || size > Bits32 ||
+        rowBytes < ((width * (4u << size) + 7) / 8)) {
+        throw std::invalid_argument("invalid image dimensions or row pitch");
+    }
+    if (format == YUV || format > I || (format == CI && !palette)) {
+        throw std::invalid_argument("unsupported texture format or missing palette");
+    }
+    // A right-hand subrectangle may end at the last byte of the source.
+    const auto lastRow = (width * (4u << size) + 7) / 8;
+    const u8* p = source_.bytes(from, std::size_t(rowBytes) * (height - 1) + lastRow);
     const u8* colors = format == CI && palette ? source_.bytes(palette, size == Bits4 ? 32 : 512) : nullptr;
     std::vector<u32> out(std::size_t(width) * height);
     const auto rgba = [](unsigned r, unsigned g, unsigned b, unsigned a) {
@@ -331,6 +344,10 @@ std::vector<u32> Converter::decode(Address from, Address palette, Format format,
 // row in memory. Repeat the edge to fill a size that is not a power of two.
 unsigned Converter::picture(const std::vector<u32>& rgba, unsigned width, unsigned height, Format format,
                             Size size, const std::string& name) {
+    if (!width || !height || width > 1024 || height > 1024 ||
+        rgba.size() != std::size_t(width) * height) {
+        throw std::invalid_argument("invalid picture dimensions");
+    }
     unsigned wide = 3, high = 3;
     while ((1u << wide) < width) {
         ++wide;
@@ -401,6 +418,7 @@ unsigned Converter::picture(const std::vector<u32>& rgba, unsigned width, unsign
 
 unsigned Converter::image(Address pixels, Format format, Size size, unsigned width, unsigned height,
                           Address palette) {
+    if (size > Bits32) throw std::invalid_argument("invalid texture size");
     const unsigned row = size == Bits4 ? (width + 1) / 2 : width << (size - 1);
     return picture(decode(pixels, palette, format, size, width, height, row), width, height, format, size,
                    source_.name(pixels));
@@ -469,8 +487,23 @@ bool Converter::samplerOf(const State& s, unsigned number, const Corner& corner,
             wanted[k] = 8, wrap[k] = 1;
         }
     }
-    const std::vector<u32> texels = decode(from, load.palette ? load.palette : s.palette, format, size,
-                                           std::max(1u, std::min(stored, 1024u)), std::max(1u, rows), rowBytes);
+    const Address palette = s.palettes[size == Bits4 ? t.palette : 0];
+    if (format == CI) {
+        if (!palette) {
+            warn(out, "a color-indexed tile has no matching palette");
+            return false;
+        }
+        if (size == Bits8) {
+            for (unsigned i = 1; i < 16; ++i) {
+                if (s.palettes[i] != palette + i * 32) {
+                    warn(out, "a CI8 tile needs a contiguous 256-color palette");
+                    return false;
+                }
+            }
+        }
+    }
+    const std::vector<u32> texels = decode(from, palette, format, size, std::clamp(stored, 1u, 1024u),
+                                           std::clamp(rows, 1u, 1024u), rowBytes);
     std::vector<u32> tile(std::size_t(wanted[0]) * wanted[1]);
     const auto place = [&](unsigned at, unsigned k) {
         if (small[k] && small[k] < 8) {
@@ -488,7 +521,7 @@ bool Converter::samplerOf(const State& s, unsigned number, const Corner& corner,
                 at = period - 1 - at;
             }
         }
-        return std::min(at, std::max(1u, std::min(have[k], k ? rows : 1024u)) - 1);
+        return std::min(at, std::max(1u, std::min(have[k], 1024u)) - 1);
     };
     const unsigned across = std::max(1u, std::min(stored, 1024u));
     for (unsigned y = 0; y < wanted[1]; ++y) {
@@ -662,12 +695,20 @@ void Converter::triangle(State& s, List& out, std::map<std::array<u8, 16>, u16>&
 
 void Converter::run(Address list, State& s, List& out, std::map<std::array<u8, 16>, u16>& known,
                     const ListOptions& o, unsigned depth) {
+    if (!depth) {
+        remaining_ = kCommandLimit;
+    }
     if (depth > 18) {
         warn(out, "lists call each other too deeply");
         return;
     }
     const bool ex2 = code_ == Microcode::F3DEX2, ex = code_ != Microcode::Fast3D;
     for (unsigned i = 0;; ++i) {
+        if (!remaining_) {
+            warn(out, "display list did not terminate within the command limit");
+            return;
+        }
+        --remaining_;
         const Command c = source_.command(list, i);
         const u32 h = c.high, l = u32(c.low);
         const u8 op = u8(h >> 24);
@@ -676,6 +717,10 @@ void Converter::run(Address list, State& s, List& out, std::map<std::array<u8, 1
             word = (word & ~mask) | (value & mask);
         };
         const auto otherMode = [&](unsigned shift, unsigned count, bool high) {
+            if (shift >= 32 || !count || count > 32 - shift) {
+                warn(out, "invalid other mode field");
+                return;
+            }
             u64 word = high ? s.modeHigh : s.modeLow;
             set(word, shift, count, l);
             (high ? s.modeHigh : s.modeLow) = u32(word);
@@ -880,7 +925,6 @@ void Converter::run(Address list, State& s, List& out, std::map<std::array<u8, 1
             Load load = s.source;
             const unsigned texels = bits(l, 12, 12) + 1;
             load.bytes = load.size == Bits4 ? (texels + 1) / 2 : texels << (load.size - 1);
-            load.palette = s.palette;
             s.memory[s.tiles[bits(l, 24, 3)].memory] = load;
             break;
         }
@@ -889,13 +933,22 @@ void Converter::run(Address list, State& s, List& out, std::map<std::array<u8, 1
             load.tile = true;
             load.left = u16(bits(h, 12, 12)), load.top = u16(bits(h, 0, 12));
             load.right = u16(bits(l, 12, 12)), load.bottom = u16(bits(l, 0, 12));
-            load.palette = s.palette;
             s.memory[s.tiles[bits(l, 24, 3)].memory] = load;
             break;
         }
-        case 0xF0:
-            s.palette = s.source.from;
+        case 0xF0: {
+            // Each palette color occupies one word in the high half of TMEM.
+            const unsigned base = s.tiles[bits(l, 24, 3)].memory;
+            const unsigned count = bits(l, 14, 10) + 1;
+            if (base < 256 || base % 16 || count % 16 || base + count > 512 || !s.source.from) {
+                warn(out, "palette upload does not cover complete 16-color banks");
+                break;
+            }
+            for (unsigned i = 0; i < count / 16; ++i) {
+                s.palettes[(base - 256) / 16 + i] = s.source.from + i * 32;
+            }
             break;
+        }
         case 0xFC:
             s.combineHigh = h & 0xFFFFFF, s.combineLow = l;
             break;
@@ -946,8 +999,8 @@ unsigned Converter::material(Address from, const ListOptions& options) {
 }
 
 unsigned Converter::list(Address from, const ListOptions& options) {
-    const auto [at, fresh] = listNumbers_.try_emplace({from, options.anyOrder, options.before},
-                                                          unsigned(lists_.size()));
+    const auto key = std::make_tuple(from, options.anyOrder, options.geometry, options.before);
+    const auto [at, fresh] = listNumbers_.try_emplace(key, unsigned(lists_.size()));
     if (!fresh) {
         return at->second;
     }
@@ -1108,6 +1161,8 @@ bool Converter::write(const std::string& packPath, const std::string& tablesPath
         t << "const N64Texture " << n.name << "[1] = {{" << n.number << ',' << n.left << ',' << n.top << ',' << n.width << ',' << n.height
           << ",0}};\n";
     }
+    file.close();
+    t.close();
     return bool(file) && bool(t);
 }
 
