@@ -12,6 +12,7 @@
 namespace citrogx {
 namespace {
 
+#include "n64_paths.inc"
 using namespace native;
 
 // A decal is nearer by this part of its distance. Coplanar triangles need less than 1 / 10,000.
@@ -424,8 +425,13 @@ void Painter::n64Material(const n64::Bank& bank, const N64Material& m, const N64
         const float row[1][4]{{own ? m.fogScale : s.fogScale, own ? m.fogStart : s.fogStart, 0, 0}};
         uniforms(R_Fog, 1, row);
     }
-    set(reg::VertexEntry, fixed_.entry[0], entry_);
-    set(reg::Bools, 0x7FFF0000 | flags, bools_);
+    if (fixed_.n64Paths) {
+        // Each entry has already selected all four IFU branches, including the normal transform.
+        set(reg::VertexEntry, 0x7fff0000u | n64Entries[flags & 7], entry_);
+    } else {
+        set(reg::VertexEntry, fixed_.entry[0], entry_);
+        set(reg::Bools, 0x7FFF0000 | flags, bools_);
+    }
 }
 
 // Positions, coordinates and color or normal. The other two slots keep fixed values.

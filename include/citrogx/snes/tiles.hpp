@@ -3,20 +3,43 @@
 #pragma once
 
 #include "citrogx/native_format.h"
+#include <array>
 #include <cstdint>
 #include <span>
 
 namespace citrogx::snes {
 
+#if defined(__3DS__) && defined(__ARMEL__) && !defined(CITROGX_SCALAR)
+namespace tile_detail {
+// All possible fades fit in 512 bytes. Preserve expansion before division.
+inline constexpr auto levels = [] {
+    std::array<std::array<std::uint8_t, 32>, 16> result{};
+    for (unsigned level = 0; level < 16; ++level) {
+        for (unsigned c = 0; c < 32; ++c) {
+            result[level][c] = std::uint8_t((c * 8 + c / 4) * level / 15);
+        }
+    }
+    return result;
+}();
+} // namespace tile_detail
+#endif
+
 // CGRAM words are 0bbbbbgggggrrrrr. Match the port's fades by expanding
 // each channel before scaling. The returned 0xRRGGBBAA is a texture word.
 constexpr std::uint32_t bgr555(std::uint16_t word, unsigned brightness = 15) noexcept {
+#if defined(__3DS__) && defined(__ARMEL__) && !defined(CITROGX_SCALAR)
+    const auto& channel = tile_detail::levels[brightness < 15 ? brightness : 15];
+    return (std::uint32_t(channel[word & 31]) << 24) |
+           (std::uint32_t(channel[(word >> 5) & 31]) << 16) |
+           (std::uint32_t(channel[(word >> 10) & 31]) << 8) | 255u;
+#else
     const unsigned level = brightness < 15 ? brightness : 15;
     auto channel = [level](unsigned bits) {
         bits &= 31;
         return ((bits * 8 + bits / 4) * level) / 15;
     };
     return (channel(word) << 24) | (channel(word >> 5) << 16) | (channel(word >> 10) << 8) | 255u;
+#endif
 }
 
 // Convert a range of CGRAM once per palette change, for use by tileFromPalette.

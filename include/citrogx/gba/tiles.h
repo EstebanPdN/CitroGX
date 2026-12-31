@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -25,10 +26,22 @@ static inline bool cgxGbaPalette(uint16_t* out, const uint16_t* bgr, unsigned co
     if (!out || !bgr || (count != 16 && count != 256)) {
         return false;
     }
+#if defined(__3DS__) && defined(__ARMEL__) && !defined(CITROGX_SCALAR)
+    // Two disjoint 16-bit lanes. Load before storing so in-place conversion works.
+    for (unsigned i = 0; i < count; i += 2) {
+        uint32_t pair;
+        memcpy(&pair, bgr + i, sizeof pair);
+        pair = ((pair & 0x001f001fu) << 11) | ((pair & 0x03e003e0u) << 1) |
+               ((pair & 0x7c007c00u) >> 9) | 0x00010001u;
+        memcpy(out + i, &pair, sizeof pair);
+    }
+    out[0] = 0;
+#else
     out[0] = 0;
     for (unsigned i = 1; i < count; ++i) {
         out[i] = cgxGbaRgba5551(bgr[i], true);
     }
+#endif
     return true;
 }
 

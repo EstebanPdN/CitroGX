@@ -20,7 +20,7 @@ get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 file(MAKE_DIRECTORY "${shader_dir}")
 add_custom_command(
-    OUTPUT "${shader_dir}/programs.cpp" "${shader_dir}/scene_paths.inc"
+    OUTPUT "${shader_dir}/programs.cpp" "${shader_dir}/scene_paths.inc" "${shader_dir}/n64_paths.inc"
     BYPRODUCTS "${shader_dir}/programs.shbin" "${shader_dir}/n64.shbin"
     COMMAND "${CITROGX_PICASSO}" -o "${shader_dir}/programs.shbin"
             src/shaders/scene.v.pica src/shaders/hand.v.pica
@@ -47,7 +47,7 @@ add_library(citrogx_host STATIC
     picture.cpp
     shader.cpp
     "${shader_dir}/programs.cpp"
-    "${shader_dir}/scene_paths.inc"
+    "${shader_dir}/scene_paths.inc" "${shader_dir}/n64_paths.inc"
 )
 target_compile_features(citrogx_host PUBLIC cxx_std_20)
 target_include_directories(citrogx_host

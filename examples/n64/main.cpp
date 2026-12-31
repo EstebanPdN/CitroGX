@@ -55,7 +55,7 @@ int main() {
     palette.tables = {0, &colors, 1, &pixel, 1};
     bool first = true;
     auto* pack = static_cast<N64Pack*>(linearMemAlign(sizeof bytes, 128));
-    bool ok = pack && gx::n64::start();
+    bool ok = pack && gx::n64::startSpecialized();
     if (ok) {
         std::memcpy(pack, bytes, sizeof bytes);
         GSPGPU_FlushDataCache(pack, sizeof bytes);

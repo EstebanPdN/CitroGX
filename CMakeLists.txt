@@ -123,6 +123,9 @@ if(CITROGX_HOST_TESTS)
         target_link_libraries(dual PRIVATE citrogx_host)
         target_include_directories(dual PRIVATE src)
         add_test(NAME dual COMMAND dual)
+        add_executable(n64_paths tests/n64_paths.cpp)
+        target_link_libraries(n64_paths PRIVATE citrogx_host)
+        add_test(NAME n64_paths COMMAND n64_paths)
     else()
         message(STATUS "picasso was not found. This build has no picture tests.")
     endif()
@@ -135,7 +138,7 @@ endif()
 find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
 set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 add_custom_command(
-    OUTPUT "${shader_dir}/programs.cpp" "${shader_dir}/scene_paths.inc"
+    OUTPUT "${shader_dir}/programs.cpp" "${shader_dir}/scene_paths.inc" "${shader_dir}/n64_paths.inc"
     BYPRODUCTS "${shader_dir}/programs.shbin" "${shader_dir}/n64.shbin"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${shader_dir}"
     COMMAND "${CTR_PICASSO_EXE}" -o "${shader_dir}/programs.shbin"
@@ -185,7 +188,7 @@ add_library(citrogx STATIC
     src/render.cpp
     src/video.cpp
     "${shader_dir}/programs.cpp"
-    "${shader_dir}/scene_paths.inc"
+    "${shader_dir}/scene_paths.inc" "${shader_dir}/n64_paths.inc"
 )
 add_library(CitroGX::CitroGX ALIAS citrogx)
 option(CITROGX_SHORT_QUEUE "Reserve two command lists instead of four" OFF)
@@ -198,9 +201,17 @@ target_compile_options(citrogx PRIVATE -Wall -Wextra
     "$<$<COMPILE_LANGUAGE:CXX>:-fno-rtti;-fno-strict-aliasing>")
 target_link_libraries(citrogx PUBLIC CitroGX::DS ctru m PRIVATE citrogx_canvas_bin citrogx_raster_bin citrogx_snes)
 
+option(CITROGX_SCALAR "Use the reference register, palette and uniform routines" OFF)
+if(CITROGX_SCALAR)
+    target_compile_definitions(citrogx_ds PUBLIC CITROGX_SCALAR=1)
+endif()
+
 option(CITROGX_HD "Build the alternate scene renderer with sunlight, lamps and visibility" ${PROJECT_IS_TOP_LEVEL})
 if(CITROGX_HD)
     add_subdirectory(hd)
+    if(CITROGX_SCALAR)
+        target_compile_definitions(citrogx_hd PUBLIC CITROGX_SCALAR=1)
+    endif()
 endif()
 
 option(CITROGX_EXAMPLE "Build the examples" ${PROJECT_IS_TOP_LEVEL})
@@ -278,6 +289,14 @@ if(CITROGX_EXAMPLE AND CITROGX_N64_FIXTURE)
 endif()
 
 if(CITROGX_DEVICE_TESTS)
+    foreach(bench IN ITEMS throughput throughput_scalar)
+        add_executable(${bench} tests/throughput.cpp)
+        target_compile_features(${bench} PRIVATE cxx_std_20)
+        target_include_directories(${bench} PRIVATE include)
+        target_link_libraries(${bench} PRIVATE ctru m)
+        ctr_create_3dsx(${bench} NOSMDH)
+    endforeach()
+    target_compile_definitions(throughput_scalar PRIVATE CITROGX_SCALAR=1)
     if(CITROGX_HD)
         add_executable(hd_device tests/hd_device.cpp)
         target_link_libraries(hd_device PRIVATE CitroGX::HD)

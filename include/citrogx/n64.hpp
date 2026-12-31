@@ -18,6 +18,10 @@ struct Room {
 };
 bool start(void (*report)(const char* line) = nullptr, const Room& room = {});
 
+// For vertex-heavy scenes. Upload eight preselected paths in place of per-vertex IFU branches.
+// The original start() keeps the smaller command list. Both take the same packs and materials.
+bool startSpecialized(void (*report)(const char* line) = nullptr, const Room& room = {});
+
 // A pack with its tables. A game can have one, or one for each level that it loads.
 struct Bank {
     const N64Pack* pack{};

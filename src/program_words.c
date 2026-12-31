@@ -1,6 +1,7 @@
 /* Compile this file with the libctru enum size. */
 #include "program_words.h"
 #include "scene_paths.inc"
+#include "n64_paths.inc"
 #include <stdlib.h>
 #include <string.h>
 
@@ -22,9 +23,10 @@ unsigned citrogxProgramWords(const void* file, unsigned size, unsigned number, i
     u32 used = 0;
     u32* original = all->DVLP.codeData;
     const u32 originalSize = all->DVLP.codeSize;
+    u32* expanded = paths == 2 ? n64VertexCode : vertexCode;
+    const u32 base = paths == 2 ? n64OriginalWords : originalWords;
     if (!all->DVLE || number >= all->numDVLE || !original ||
-        (paths && (originalSize != originalWords ||
-                   memcmp(original, vertexCode, originalWords * sizeof(u32))))) {
+        (paths && (originalSize != base || memcmp(original, expanded, base * sizeof(u32))))) {
         goto done;
     }
 
@@ -37,8 +39,8 @@ unsigned citrogxProgramWords(const void* file, unsigned size, unsigned number, i
 
     /* All entries use the same code and operand descriptors. */
     if (paths) {
-        all->DVLP.codeData = vertexCode;
-        all->DVLP.codeSize = sizeof vertexCode / sizeof *vertexCode;
+        all->DVLP.codeData = expanded;
+        all->DVLP.codeSize = (paths == 2 ? sizeof n64VertexCode : sizeof vertexCode) / sizeof(u32);
     }
     shaderProgram_s program;
     if (R_FAILED(shaderProgramInit(&program))) {

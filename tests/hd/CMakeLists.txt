@@ -5,7 +5,7 @@ foreach(case IN ITEMS face_visibility frustum lamp_mask lamp_window materials pa
                       sight skin_bounds techniques transparent tree_light veil)
     add_executable(hd_${case} "${case}.cpp")
     target_compile_features(hd_${case} PRIVATE cxx_std_20)
-    target_include_directories(hd_${case} PRIVATE "${hd_root}/include" "${hd_root}/src")
+    target_include_directories(hd_${case} PRIVATE "${hd_root}/include" "${hd_root}/src" "${hd_root}/../include")
     # These generated-data checks use assert, including in Release builds.
     target_compile_options(hd_${case} PRIVATE -UNDEBUG -ffp-contract=off)
     add_test(NAME hd_${case} COMMAND hd_${case})

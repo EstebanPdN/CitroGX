@@ -19,7 +19,7 @@ add_library(citrogx_hd STATIC
     "${hd_shaders}/programs.cpp" "${hd_shaders}/scene_paths.inc")
 add_library(CitroGX::HD ALIAS citrogx_hd)
 target_compile_features(citrogx_hd PUBLIC cxx_std_20)
-target_include_directories(citrogx_hd PUBLIC include PRIVATE "${hd_shaders}")
+target_include_directories(citrogx_hd PUBLIC include "${CMAKE_CURRENT_SOURCE_DIR}/../include" PRIVATE "${hd_shaders}")
 target_link_libraries(citrogx_hd PUBLIC ctru m)
 target_compile_options(citrogx_hd PRIVATE -Wall -Wextra -fno-strict-aliasing -fdata-sections
     "$<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions;-fno-rtti;-Wno-missing-field-initializers>")

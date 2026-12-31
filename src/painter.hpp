@@ -14,6 +14,7 @@ namespace citrogx {
 // These resources must remain valid until the GPU completes the frame.
 struct Fixed {
     std::vector<u32> program; // Upload commands for both vertex programs.
+    bool n64Paths{};
     u32 entry[2]{};           // Entry points for scene.v.pica and hand.v.pica.
     const native::Image* copies[device::kCopies]{};
     const native::Image* silhouettes{};

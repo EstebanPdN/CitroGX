@@ -135,7 +135,9 @@ void makeTargetQuads(Vertex* corner) {
 }
 
 // Build the shared images, the quad indices and the vertex programs.
-bool makeFixed(bool n64) {
+bool makeFixed(bool n64, bool specialize) {
+    gFixed.n64Paths = n64 && specialize;
+    const int paths = n64 ? (specialize ? 2 : 0) : 1;
     constexpr unsigned kImages = 10 + device::kCopies + device::kGlows;
     constexpr std::size_t kRecords = 640, kRamp = 256 * 8 * 2, kWhite = 8 * 8 * 2,
                           kIndices = kQuads * 6 * 2;
@@ -217,10 +219,10 @@ bool makeFixed(bool n64) {
     const void* file = n64 ? citrogxN64Programs : citrogxVertexPrograms;
     const unsigned fileSize = n64 ? citrogxN64Programs_size : citrogxVertexPrograms_size;
     const unsigned words =
-        citrogxProgramWords(file, fileSize, 0, !n64, gFixed.program.data(), kRoom, &gFixed.entry[0]);
+        citrogxProgramWords(file, fileSize, 0, paths, gFixed.program.data(), kRoom, &gFixed.entry[0]);
     gFixed.program.resize(words);
     return words &&
-           citrogxProgramWords(file, fileSize, 1, !n64, spare.data(), kRoom, &gFixed.entry[1]);
+           citrogxProgramWords(file, fileSize, 1, paths, spare.data(), kRoom, &gFixed.entry[1]);
 }
 
 void (*gCostLine)(const char*);
@@ -427,7 +429,8 @@ Record& openRecord() {
     return record();
 }
 
-static bool startWith(void (*report)(const char*), bool post, bool n64, bool dual, const n64::Room& room = {}) {
+static bool startWith(void (*report)(const char*), bool post, bool n64, bool dual,
+                      const n64::Room& room = {}, bool specialize = false) {
     // A list needs the vertex programs, the state and a clear before its first draw.
     if (gThread || device::stalled() || room.stepBytes < 64 * 1024 || room.listWords < 16 * 1024 ||
         room.stepBytes > (SIZE_MAX / kSteps & ~std::size_t(127)) ||
@@ -441,7 +444,7 @@ static bool startWith(void (*report)(const char*), bool post, bool n64, bool dua
     }
     gStepMemory = device::linear(kSteps * gStepBytes, 128);
     gListMemory = static_cast<u32*>(device::linear(kLists * gListWords * 4, 128));
-    if (!gStepMemory || !gListMemory || !makeFixed(n64)) {
+    if (!gStepMemory || !gListMemory || !makeFixed(n64, specialize)) {
         releaseResources();
         return false;
     }
@@ -489,6 +492,9 @@ bool startDual(void (*report)(const char*), bool post) {
 }
 bool n64::start(void (*report)(const char*), const Room& room) {
     return startWith(report, false, true, false, room);
+}
+bool n64::startSpecialized(void (*report)(const char*), const Room& room) {
+    return startWith(report, false, true, false, room, true);
 }
 
 bool auditLists() {

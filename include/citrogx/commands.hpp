@@ -108,8 +108,25 @@ public:
             at_[1] = commandHead(reg::FloatData + offset, 15, 4 * n - 1, false);
             // Keep the copies fixed in size for short runs on ARM11.
             std::memcpy(at_ + 2, in + 4, 12);
-            for (unsigned i = 1; i < n; ++i) {
-                std::memcpy(at_ + 4 * i + 1, in + 16 * i, 16);
+#if defined(__3DS__) && defined(__arm__) && !defined(__thumb__) && !defined(CITROGX_SCALAR)
+            if (n > 1 && !(reinterpret_cast<std::uintptr_t>(in) & 3)) {
+                // GPU order is already correct. Keep the first split row above.
+                const auto* src = in + 16;
+                auto* dst = at_ + 5;
+                unsigned left = n - 1;
+                __asm__ volatile("1: ldmia %[src]!, {r0-r3}\n"
+                                 "stmia %[dst]!, {r0-r3}\n"
+                                 "subs %[left], %[left], #1\n"
+                                 "bne 1b"
+                                 : [src] "+&r"(src), [dst] "+&r"(dst), [left] "+&r"(left)
+                                 :
+                                 : "r0", "r1", "r2", "r3", "cc", "memory");
+            } else
+#endif
+            {
+                for (unsigned i = 1; i < n; ++i) {
+                    std::memcpy(at_ + 4 * i + 1, in + 16 * i, 16);
+                }
             }
             at_[4 * n + 1] = 0;
             at_ += 4 * n + 2;
