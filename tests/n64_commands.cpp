@@ -2,6 +2,8 @@
 #include "expanded.hpp"
 #include "geometry.hpp"
 #include "citrogx/n64_transform.hpp"
+#include <cstring>
+#include <iterator>
 #include <stdexcept>
 #include <fstream>
 #include <filesystem>
@@ -139,6 +141,147 @@ void cycles() {
           "texture selector resolution");
     (void)word(4, 1);
     check(build.warnings() != 0, "second live sampler");
+}
+
+// Terms that a PICA200 stage cannot read must stop the export. Others must not.
+void combiners() {
+    Data data;
+    constexpr u32 shade = 0xfffe793c, both = 0xffffff;
+    constexpr Command two{0xba001402, 1u << 20}, texture{0xbb000001, 0xffffffff};
+    const auto stage = [&](Converter& build) {
+        const auto& m = build.look(build.material(1, {}));
+        return build.combiner(m.combiner).words[0] & 15;
+    };
+    const auto refused = [&](std::vector<Command> list) {
+        data.lists[1] = std::move(list);
+        Converter build(data, Microcode::F3DEX);
+        build.material(1, {});
+        return build.warnings() != 0;
+    };
+    // The halves differ: the shade, then the primitive color. One cycle takes the second.
+    data.lists[1] = {{0xfc000000 | both, (shade & ~(7u << 6)) | 3u << 6}, end};
+    Converter single(data, Microcode::F3DEX);
+    check(stage(single) == 14 && !single.warnings(), "mux half of one-cycle mode");
+    check(refused({{0xfc000000 | both, shade & ~(7u << 6)}, end}), "one cycle without a cycle before it");
+    // Second cycle: (shade - environment) * combined, with zero and then the environment added.
+    constexpr u32 high = 0xfc000000 | (both & ~0x1ffu) | 4u << 5, low = (shade & ~(15u << 24)) | 5u << 24;
+    check(refused({two, {high, low | 7u << 6}, end}), "product of a difference and the first cycle");
+    check(!refused({two, {high, (low & ~(7u << 6)) | 5u << 6}, end}), "interpolation by the first cycle");
+    check(refused({{high | 14u, (low & ~(7u << 6)) | 5u << 6}, end}), "primitive fraction of the detail");
+    check(!refused({{high | 14u, (low & ~(15u << 24 | 7u << 6)) | 4u << 24 | 5u << 6}, end}), "unused factor");
+    // A texture unit that stays on does not need a texture if no cycle reads one.
+    data.lists[1] = {texture, {0xfc000000 | both, shade}, end};
+    Converter plain(data, Microcode::F3DEX);
+    check(plain.look(plain.material(1, {})).image == 0xffff && !plain.warnings(), "unread texture");
+}
+
+// The pictures of a converter, as open() finds them.
+std::vector<std::pair<citrogx::native::Image, std::vector<u8>>> images(const Converter& build) {
+    const auto path = std::filesystem::path("pictures-of-a-test.bin");
+    check(!std::filesystem::exists(path) && build.writePack(path.string(), {}), "write a pack");
+    std::ifstream in(path, std::ios::binary);
+    const std::vector<char> file(std::istreambuf_iterator<char>(in), {});
+    in.close();
+    std::filesystem::remove(path);
+    N64Pack pack{};
+    std::memcpy(&pack, file.data(), sizeof pack);
+    check(pack.size == file.size(), "pack size");
+    std::vector<std::pair<citrogx::native::Image, std::vector<u8>>> out(pack.imageCount);
+    for (unsigned i = 0; i < pack.imageCount; ++i) {
+        const auto at = pack.imageStart + i * sizeof out[i].first;
+        std::memcpy(&out[i].first, &file[at], sizeof out[i].first);
+        const auto* p = reinterpret_cast<const u8*>(&file[at + out[i].first.data]);
+        out[i].second.assign(p, p + out[i].first.dataSize);
+    }
+    return out;
+}
+
+void uploads() {
+    struct Rows : Data {
+        std::array<u8, 64> four{}, straight{}, turned{};
+        const u8* bytes(Address at, std::size_t n) const override {
+            const auto& from = at == 0x600 ? four : at == 0x700 ? straight : turned;
+            check(at % 0x100 == 0 && at >= 0x600 && at <= 0x800 && n <= from.size(), "texture source");
+            return from.data();
+        }
+    } data;
+    for (unsigned i = 0; i < 64; ++i) {
+        data.four[i] = u8(i * 37 + 5);
+        data.straight[i] = u8(i * 29 + 3) | (i & 1);
+        // Odd rows of 16 bytes have the halves of each 64-bit word exchanged.
+        data.turned[i / 16 & 1 ? i ^ 4 : i] = data.straight[i];
+    }
+    // Two 8-bit texels of a load hold four texels of the image: 16 x 8 intensities.
+    constexpr Command modulate{0xfc121824, 0xff33ffff}, on{0xbb000001, 0xffffffff};
+    data.lists[1] = {{0xfd880007, 0x600}, {0xf5880200, 0x07000000}, {0xf4000000, 0x0701e01c},
+                     {0xf5800200, 0}, {0xf2000000, 0x0003c01c}, modulate, on, end};
+    // 8 x 4 colors, once with a line step of a quarter and once without any.
+    const auto block = [&](Address from, u32 step) {
+        return std::vector<Command>{{0xfd100000, from}, {0xf5100000, 0x07000000}, {0xf3000000, 0x0701f000 | step},
+                                    {0xf5100400, 0}, {0xf2000000, 0x0001c00c}, modulate, on, end};
+    };
+    data.lists[2] = block(0x700, 0x400);
+    data.lists[3] = block(0x800, 0);
+    // The tile asks for a second level. Without texture LOD, there is one.
+    data.lists[4] = data.lists[2];
+    data.lists[4][6].high = 0xbb000801;
+    Converter build(data, Microcode::F3DEX);
+    unsigned image[5]{};
+    for (unsigned i = 1; i < 5; ++i) {
+        image[i] = build.look(build.material(i, {})).image;
+    }
+    check(!build.warnings(), "four-bit tile, unswapped block or inactive level");
+    check(image[2] == image[3] && image[2] == image[4] && image[1] != image[2], "rows of a block");
+    const auto all = images(build);
+    check(all.size() == 2 && all[image[1]].first.width == 16 && all[image[1]].first.height == 8,
+          "size of a four-bit tile");
+}
+
+void corners() {
+    struct Colors : Data {
+        SourceVertex vertex(Address, unsigned i) const override {
+            return {{s16(i), s16(i * i), 0}, {0, 0}, {u8(10 * i), u8(20 * i), 30, u8(40 + i)}, 0};
+        }
+    } data;
+    constexpr Address from = 0x100000004;
+    // Texture coordinates of a loaded vertex are after the scale of one half.
+    data.lists[1] = {{0xbb000001, 0x80004000}, {0xfcffffff, 0xfffe793c}, {0x04000c2f, from},
+                     {0xb2140002, 0x0040ffe0}, {0xbf000000, 0x000204}, end};
+    Converter build(data, Microcode::F3DEX);
+    const auto& v = build.vertices(build.list(1, {.geometry = Smooth}));
+    check(!build.warnings() && v.at(1).s == 0x80 && v[1].t == -0x80 && !v[0].s, "scaled texture coordinates");
+    data.lists[1][3].low = 0x7fff0000;
+    Converter large(data, Microcode::F3DEX);
+    large.list(1, {});
+    check(large.warnings() != 0, "texture coordinates out of range");
+
+    // A flat triangle has the color of the vertex that the first microcode names.
+    data.lists[2] = {{0x0420002f, from}, {0xbf000000, 0x01000a14}, end};
+    Converter named(data, Microcode::Fast3D);
+    const auto& flat = named.vertices(named.list(2, {}));
+    check(!named.warnings() && flat.size() == 3 && flat[0].x == 1 && flat[1].x == 2 && flat[2].x == 0 &&
+              flat[0].color[0] == 10 && flat[1].color[0] == 10 && flat[2].color[1] == 20 &&
+              flat[1].color[3] == 42, "flag vertex and winding");
+    const auto& smooth = named.vertices(named.list(2, {.geometry = Smooth}));
+    check(smooth[0].x == 0 && smooth[1].color[0] == 10 && smooth[2].color[0] == 20, "smooth colors");
+
+    // With light, one normal gives one shade to a flat triangle.
+    data.lists[3] = {{0x04000c2f, from}, {0xbf000000, 0x000204}, end};
+    Converter lit(data, Microcode::F3DEX);
+    const auto& same = lit.vertices(lit.list(3, {.geometry = Lighting}));
+    const auto& each = lit.vertices(lit.list(3, {.geometry = Lighting | Smooth}));
+    check(!lit.warnings() && same[1].color[0] == 0 && same[2].color[0] == 0 && each[1].color[0] == 10,
+          "normals of flat shading");
+    for (unsigned i = 0; i < 4; ++i) {
+        data.matrix[10 * i + 1] = 1;
+    }
+    data.matrix[25] = 4;
+    data.lists[4] = {{0x04000c2f, from}, {0x01020040, 9}, {0x04040420, from}, {0xbf000000, 0x000204}, end};
+    Converter split(data, Microcode::F3DEX);
+    split.list(4, {.geometry = Lighting | Smooth});
+    check(!split.warnings(), "smooth light across two matrices");
+    split.list(4, {.geometry = Lighting});
+    check(split.warnings() != 0, "flat light across two matrices");
 }
 
 void screen() {
@@ -302,6 +445,9 @@ int main() {
     shapes();
     state();
     cycles();
+    combiners();
+    uploads();
+    corners();
     screen();
     matrices();
     palette();

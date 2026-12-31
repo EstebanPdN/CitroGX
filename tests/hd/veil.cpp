@@ -93,5 +93,6 @@ int main() {
     }
     std::printf("%u found beside the picture of %u that are\n", beside, outside);
     std::printf("%u asked, %u hidden, %u really hidden, %u wrong\n", asked, hidden, really, wrong);
-    return wrong != 0;
+    // A veil that never says anything is never wrong. It has to find most of both.
+    return wrong || hidden * 4 < really * 3 || beside * 4 < outside * 3;
 }

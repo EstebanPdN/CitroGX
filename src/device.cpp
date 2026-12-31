@@ -488,7 +488,9 @@ bool start(void (*report)(const char*), bool post, bool dual, bool effects) {
     for (LightEvent& e : gListEvent) {
         LightEvent_Init(&e, RESET_ONESHOT);
     }
-    gHead = gTail = gNoted = gAsked = 0;
+    gHead = gTail = gNoted = 0;
+    // Question numbers continue between sessions, so an old number has no answer in this one.
+    std::fill(std::begin(gQuestions), std::end(gQuestions), Question{});
     gTransferTime = gListTime = gCopyTime = 0;
     gListsDone = 0;
     gWaiting = 0;

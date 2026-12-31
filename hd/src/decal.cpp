@@ -10,7 +10,7 @@ Pieces::Pieces(unsigned triangles, const float (&aside)[3]) : pose_(render::worl
     const auto& origin = render::origin();
     const auto& eye = render::eyePlace();
     for (unsigned i = 0; i < 3; ++i) eye_[i] = eye[i] - origin[i], aside_[i] = aside[i];
-    if (triangles > UINT32_MAX / (3 * sizeof(render::MovingVertex))) return;
+    if (!triangles || triangles > UINT32_MAX / (3 * sizeof(render::MovingVertex))) return;
     mark_ = render::vertices<render::MovingVertex>(triangles * 3);
     paint_ = render::vertices<render::MovingVertex>(triangles * 3);
     room_ = mark_ && paint_ ? triangles * 3 : 0;

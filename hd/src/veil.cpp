@@ -163,6 +163,18 @@ void forgetScenery() {
     gPieces = gRanks = gCones = 0;
 }
 
+// The renderer has stopped: its steps count from the start again, and nobody reads the veils any more.
+void forgetVeils() {
+    forgetScenery();
+    for (auto& v : gVeils) v.forget();
+    for (auto& s : gVeilStep) s = 0;
+    gAny = gJumped = false;
+    gVain = gFound = 0;
+    gWorth = 1;
+    gStats = {};
+    gVeiledTriangles = 0;
+}
+
 void lookAround(const Matrix& view, const float projection[4][4], float bars) {
     if (gHdTry == 252) {
         gAny = false, gPieces = gRanks = gCones = 0;

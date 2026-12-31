@@ -177,7 +177,7 @@ void blendLevels(bool on);           // For comparisons: mixes two levels of eve
 
 void holdPictures(unsigned refreshes); // Each picture stays on the upper screen at least so long
 unsigned refreshes();                // Of the upper screen since the start, 59.83 a second
-void waitRefresh(unsigned count);    // Returns when refreshes() has reached it
+void waitRefresh(unsigned count);    // Returns when refreshes() has reached it, at once while the renderer is stopped
 
 // ---- The step's own memory: valid until the step has been drawn ----
 
@@ -280,7 +280,8 @@ bool unseen(const float (&place)[3], const float (&way)[3], float radius, bool m
 // What has been drawn so far, as an image: hot air, the blur of far things, the still picture behind a menu. Images
 // with native::ImageFrame show it. A copy stays until the next one of its kind, through the steps that follow too.
 // Its coordinates 0 to 1 cover the given part of the screen. It is only made when something drawn after it in the same
-// step shows it, or when `keep` says that a later step will.
+// step shows it, or when `keep` says that a later step will. With sun maps (the New 3DS) the depth is read where it was
+// drawn: it can be shown in the step that asks for it, not kept for a later one.
 enum class Copy : std::uint8_t {
     Soft,                            // Half as wide and high, each pixel the mean of four
     Sharp,

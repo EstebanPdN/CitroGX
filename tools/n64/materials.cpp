@@ -36,11 +36,12 @@ Term colorB(u32 n) {
     return n < 6 ? kCommon[n] : n < 8 ? Term::Unknown : Term::Zero;
 }
 Term colorC(u32 n) {
+    // The fraction between two levels of detail is zero. A primitive fraction has no equivalent.
     constexpr Term more[]{Term::Unknown,          Term::CombinedAlpha,  Term::Texel0Alpha,
                           Term::Texel1Alpha,      Term::PrimitiveAlpha, Term::ShadeAlpha,
-                          Term::EnvironmentAlpha, Term::Zero,           Term::Zero,
+                          Term::EnvironmentAlpha, Term::Zero,           Term::Unknown,
                           Term::Unknown};
-    return n < 6 ? kCommon[n] : n < 16 ? more[n - 6] : Term::Zero; // The level of detail is zero.
+    return n < 6 ? kCommon[n] : n < 16 ? more[n - 6] : Term::Zero;
 }
 Term colorD(u32 n) {
     return n < 6 ? kCommon[n] : n == 6 ? Term::One : Term::Zero;
@@ -49,7 +50,7 @@ Term alphaTerm(u32 n) {
     return n < 6 ? kCommon[n] : n == 6 ? Term::One : Term::Zero;
 }
 Term alphaC(u32 n) {
-    return n && n < 6 ? kCommon[n] : Term::Zero;
+    return n && n < 6 ? kCommon[n] : n == 6 ? Term::Unknown : Term::Zero;
 }
 
 enum Function : u8 { Replace = 0, Multiply = 1, Add = 2, Mix = 4, Subtract = 5, MultiplyAdd = 8 };
@@ -137,27 +138,52 @@ struct Stage {
     u8 color{}, alpha{};
 };
 
+struct Cycle {
+    Equation color, alpha;
+};
+// One-cycle mode uses the second half of the mux.
+std::vector<Cycle> cyclesOf(u32 h, u32 l, bool two) {
+    const auto simple = [](Equation e) { // Without a product, only D counts.
+        return e.a == e.b || e.c == Term::Zero ? Equation{Term::Zero, Term::Zero, Term::Zero, e.d} : e;
+    };
+    std::vector<Cycle> out;
+    if (two) {
+        out.push_back({simple({colorA(bits(h, 20, 4)), colorB(bits(l, 28, 4)), colorC(bits(h, 15, 5)),
+                               colorD(bits(l, 15, 3))}),
+                       simple({alphaTerm(bits(h, 12, 3)), alphaTerm(bits(l, 12, 3)),
+                               alphaC(bits(h, 9, 3)), alphaTerm(bits(l, 9, 3))})});
+    }
+    out.push_back({simple({colorA(bits(h, 5, 4)), colorB(bits(l, 24, 4)), colorC(bits(h, 0, 5)),
+                           colorD(bits(l, 6, 3))}),
+                   simple({alphaTerm(bits(l, 21, 3)), alphaTerm(bits(l, 3, 3)), alphaC(bits(l, 18, 3)),
+                           alphaTerm(bits(l, 0, 3))})});
+    return out;
+}
+bool readsTexel(const std::vector<Cycle>& cycles) {
+    for (const Cycle& c : cycles) {
+        for (const Equation& e : {c.color, c.alpha}) {
+            for (Term t : {e.a, e.b, e.c, e.d}) {
+                if (t == Term::Texel0 || t == Term::Texel1 || t == Term::Texel0Alpha ||
+                    t == Term::Texel1Alpha) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 unsigned Converter::combinerOf(const State& s, bool grey, bool fogged, const List& out) {
-    const u32 h = s.combineHigh, l = s.combineLow;
-    struct Cycle {
-        Equation color, alpha;
-    };
-    std::vector<Cycle> cycles{{{colorA(bits(h, 20, 4)), colorB(bits(l, 28, 4)), colorC(bits(h, 15, 5)),
-                                colorD(bits(l, 15, 3))},
-                               {alphaTerm(bits(h, 12, 3)), alphaTerm(bits(l, 12, 3)),
-                                alphaC(bits(h, 9, 3)), alphaTerm(bits(l, 9, 3))}}};
-    if (bits(s.modeHigh, 20, 2) == 1) { // Two cycles
-        cycles.push_back({{colorA(bits(h, 5, 4)), colorB(bits(l, 24, 4)), colorC(bits(h, 0, 5)),
-                           colorD(bits(l, 6, 3))},
-                          {alphaTerm(bits(l, 21, 3)), alphaTerm(bits(l, 3, 3)), alphaC(bits(l, 18, 3)),
-                           alphaTerm(bits(l, 0, 3))}});
-    }
+    auto cycles = cyclesOf(s.combineHigh, s.combineLow, bits(s.modeHigh, 20, 2) == 1);
     // With fog, the alpha of the shade is the fog. The combiner must not use it.
     unsigned cycle = 0;
     const auto clean = [&](Term t, bool alpha) {
         if (!cycle && (t == Term::Combined || t == Term::CombinedAlpha)) {
+            if (cycles.size() == 1) {
+                warn(out, "one-cycle mode reads the cycle before it");
+            }
             return Term::Zero;
         }
         // One-cycle muxes alias both texture selectors. The second cycle
@@ -191,9 +217,13 @@ unsigned Converter::combinerOf(const State& s, bool grey, bool fogged, const Lis
         for (unsigned a = 0; a < 2; ++a) {
             Equation& e = a ? c.alpha : c.color;
             e = {clean(e.a, a), clean(e.b, a), clean(e.c, a), clean(e.d, a)};
-            if (e.a != e.b && e.b != Term::Zero && e.c != Term::Zero && e.d != Term::Zero &&
-                e.d != e.b) {
-                warn(out, "signed intermediate would be clamped before the final addition");
+            if (e.a != e.b && e.b != Term::Zero && e.c != Term::Zero && e.d != e.b) {
+                if (e.d != Term::Zero) {
+                    warn(out, "signed intermediate would be clamped before the final addition");
+                } else if (e.c == Term::Combined || e.c == Term::CombinedAlpha) {
+                    // The difference takes the place of the first cycle before the product reads it.
+                    warn(out, "the second cycle multiplies a difference by the first cycle");
+                }
             }
             half[a] = operations(e);
         }
@@ -315,9 +345,10 @@ unsigned Converter::materialOf(const State& s, const Corner& corner, const List&
         }
     }
     bool grey = false;
-    if (s.textured) {
+    if (s.textured && readsTexel(cyclesOf(s.combineHigh, s.combineLow, bits(s.modeHigh, 20, 2) == 1))) {
         Sampler sampler{};
-        if (s.levels ? pairedSampler(s, corner, out, sampler)
+        // Extra levels count only while texture LOD is on.
+        if (s.levels && bits(s.modeHigh, 16, 1) ? pairedSampler(s, corner, out, sampler)
                      : samplerOf(s, s.tile, corner, out, sampler)) {
             m.image = u16(sampler.image);
             m.wrapS = sampler.wrapS, m.wrapT = sampler.wrapT;

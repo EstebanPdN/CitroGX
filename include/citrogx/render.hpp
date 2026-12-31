@@ -183,7 +183,7 @@ void useVideoMemory(bool images, bool meshes);      // Select VRAM caches for su
 void blendLevels(bool on);                          // Allow mipmap blending on all eligible images.
 
 unsigned refreshes();             // Top LCD refresh counter.
-void waitRefresh(unsigned count); // Wait for the absolute refresh count.
+void waitRefresh(unsigned count); // Wait for the absolute refresh count. Return at once when stopped.
 
 // Allocate memory for one step. Zero size, overflow or lack of space returns null.
 // Use types that fit the alignment of the selected allocator. The memory holds the bytes of an

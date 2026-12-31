@@ -1,6 +1,7 @@
 // Host-only list traversal, caller state and indexed geometry.
 #include "detail.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <sstream>
 #include <stdexcept>
@@ -67,7 +68,12 @@ void Converter::triangle(State& s, List& out, std::map<std::array<u8, 16>, u16>&
         out.parts.push_back({material, {}});
     }
     const bool lit = lights(first);
-    const u8* flat = lit || (s.geometry & Smooth) ? nullptr : first.source.color;
+    const u8* flat = s.geometry & Smooth ? nullptr : first.source.color; // A color, or the normal of the light.
+    if (flat && lit &&
+        (std::memcmp(&first.transform, &s.corners[b].transform, sizeof first.transform) ||
+         std::memcmp(&first.transform, &s.corners[c].transform, sizeof first.transform))) {
+        warn(out, "a flat triangle with light needs one matrix");
+    }
     for (unsigned i : {a, b, c}) {
         const SourceVertex& v = s.corners[i].source;
         const u8* color = flat ? flat : v.color;
@@ -159,8 +165,18 @@ void Converter::modify(State& s, List& out, unsigned index, unsigned field, u32 
     }
     auto& v = s.corners[index].source;
     if (field == 0x14) {
-        v.coordinate[0] = s16(value >> 16);
-        v.coordinate[1] = s16(value);
+        // These are after the texture scale. The material applies that scale to all vertices.
+        const u16 scale[2]{s.corners[index].scaleS, s.corners[index].scaleT};
+        const s16 after[2]{s16(value >> 16), s16(value)};
+        for (unsigned k = 0; k < 2; ++k) {
+            const double before = !after[k] || scale[k] == 0xFFFF ? after[k]
+                                  : scale[k] ? std::round(after[k] * 65536. / scale[k]) : 1e9;
+            if (std::abs(before) > 32767) {
+                warn(out, "modified texture coordinates do not fit before their scale");
+                return;
+            }
+            v.coordinate[k] = s16(before);
+        }
     } else if (field == 0x10 && !(s.corners[index].geometry & Lighting)) {
         for (unsigned i = 0; i < 4; ++i) {
             v.color[i] = u8(value >> (24 - 8 * i));
@@ -347,7 +363,10 @@ void Converter::run(Address list, State& s, List& out, std::map<std::array<u8, 1
                 continue;
             case 0xBF: {
                 const unsigned by = ex ? 2 : 10;
-                triangle(s, out, known, o, bits(l, 16, 8) / by, bits(l, 8, 8) / by, bits(l, 0, 8) / by);
+                const unsigned v[3]{bits(l, 16, 8) / by, bits(l, 8, 8) / by, bits(l, 0, 8) / by};
+                // The first microcode names the vertex whose color fills a flat triangle.
+                const unsigned from = ex || s.geometry & Smooth ? 0 : bits(l, 24, 8) % 3;
+                triangle(s, out, known, o, v[from], v[(from + 1) % 3], v[(from + 2) % 3]);
                 continue;
             }
             case 0xB5:
@@ -540,6 +559,7 @@ void Converter::run(Address list, State& s, List& out, std::map<std::array<u8, 1
             std::memcpy(s.texels.data() + start, source_.bytes(load.from, load.bytes), load.bytes);
             for (unsigned k = 0; k < load.bytes; ++k) {
                 s.initialized.set(start + k);
+                s.exchanged.set(start + k, !bits(l, 0, 12));
             }
             auto first = s.memory.lower_bound(word);
             s.memory.erase(first, s.memory.lower_bound(u16(word + (load.bytes + 7) / 8)));

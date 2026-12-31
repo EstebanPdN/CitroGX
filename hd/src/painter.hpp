@@ -85,6 +85,8 @@ struct NoHd {
     static constexpr Hd::Lamp lamp[Hd::kLamps]{};
     constexpr NoHd& operator=(const Hd&) { return *this; }
 };
+// Counts eyes in all sessions: a pose that outlives a painter must not take its number for one of the next painter's.
+inline std::uint32_t gPoseStamp{};
 struct PainterTrace { unsigned cached, nearMap, closeMap, clear; };
 
 #define WW_PAINTER Painter

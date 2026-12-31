@@ -34,6 +34,13 @@ class CompileTests(unittest.TestCase):
         self.assertEqual(report["acs"]["operations"], ["DELAY", "PUSHBYTE", "TERMINATE"])
         self.assertIn("goto p5;", (self.out / "lod_zs_native.inc").read_text())
 
+    def test_suspending_special(self):
+        report = self.generate(data=fixture.module(fixture.SPECIAL))
+        self.assertEqual(report["acs"]["entries"], 3)
+        # With a value on the stack, a continuation could not be the same script.
+        report = self.generate(data=fixture.module(bytes([2, 1, 2, 5, 5, 81, 3, 1])))
+        self.assertEqual(report["acs"]["entries"], 2)
+
     def test_bad_layout(self):
         for edits in ({"RET -> LI": [0]}, {"LI -> LI LI": [0, 0]}, {"LI -> JMP": [0]}):
             with self.subTest(edits=edits), self.assertRaises(ValueError):

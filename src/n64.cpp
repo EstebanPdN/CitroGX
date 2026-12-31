@@ -97,6 +97,10 @@ static bool openData(Bank& bank, const N64Pack* pack) {
             t.format > PixelFormat::ETC1A4) {
             return false;
         }
+        if (std::uint64_t(t.dataSize) * 8 <
+            std::uint64_t(bitsPerPixel(t.format)) << (t.widthLog2 + t.heightLog2)) {
+            return false;
+        }
         if (t.levels > 1 && (t.levels != 2 || t.format != PixelFormat::RGBA5551 ||
             t.widthLog2 < 4 || t.heightLog2 < 4 ||
             t.dataSize < (5u << (t.widthLog2 + t.heightLog2 - 1)))) {
@@ -141,9 +145,11 @@ bool open(Bank& bank, const N64Pack* pack) {
                (m.mode < N64_MODES + pack->pixelCount || m.mode == N64_BY_LAYER) &&
                (m.image == 0xFFFF || m.image < pack->imageCount);
     }
+    constexpr u32 kLoose = ~0u; // A part whose vertices come from the program.
     for (unsigned i = 0; i < pack->partCount && good; ++i) {
         const N64FilePart& p = fileParts[i];
-        good = p.material < pack->materialCount && p.indexCount && p.indexCount % 3 == 0 &&
+        good = (p.material < pack->materialCount || p.material == kLoose) && p.indexCount &&
+               p.indexCount % 3 == 0 &&
                std::uint64_t(p.firstIndex) + p.indexCount <= pack->indexCount;
     }
     for (unsigned i = 0; i < pack->listCount && good; ++i) {
@@ -160,7 +166,9 @@ bool open(Bank& bank, const N64Pack* pack) {
     auto* lists = static_cast<N64List*>(memory);
     auto* parts = reinterpret_cast<N64Part*>(lists + pack->listCount);
     for (unsigned i = 0; i < pack->partCount; ++i) {
-        parts[i] = {materials + fileParts[i].material, fileParts[i].firstIndex, fileParts[i].indexCount};
+        const u32 material = fileParts[i].material;
+        parts[i] = {material == kLoose ? nullptr : materials + material, fileParts[i].firstIndex,
+                    fileParts[i].indexCount};
     }
     for (unsigned i = 0; i < pack->listCount; ++i) {
         const N64FileList& l = fileLists[i];
@@ -310,7 +318,9 @@ void Painter::n64Material(const n64::Bank& bank, const N64Material& m, const N64
                             : number - N64_MODES < bank.tables.pixelCount
                                 ? bank.tables.pixels[number - N64_MODES]
                                 : kModes[0];
-    if (const u32 access = accessOf(pixel); access != access_) {
+    // A layer has no depth buffer, and it keeps the alpha of what is drawn.
+    const bool layer = cellX_ >= 0;
+    if (const u32 access = layer ? 0x00000F0F : accessOf(pixel); access != access_) {
         access_ = access;
         const u32 v[4]{access_ & 255, access_ >> 8 & 255, access_ >> 16 & 255, access_ >> 24};
         w_->one(reg::PictureFlush, 1);
@@ -323,8 +333,8 @@ void Painter::n64Material(const n64::Bank& bank, const N64Material& m, const N64
     static constexpr u8 cull[2][4]{{0, 2, 1, 0}, {0, 1, 2, 0}};
     set(reg::FaceCulling, cull[s.mirrored & 1][m.cull & 3], cull_);
     set(reg::AlphaTest, pixel.alphaTest, alphaTest_);
-    set(reg::DepthColorMask, pixel.depth, depth_);
-    set(reg::BlendFunction, pixel.blend, blend_);
+    set(reg::DepthColorMask, layer ? kWriteColor | kWriteAlpha : pixel.depth, depth_);
+    set(reg::BlendFunction, layer && pixel.blend == kCover ? kNoBlend : pixel.blend, blend_);
     set(reg::LogicOperation, 0, logic_);
     set(reg::ColorOperation, kBlending, operation_, 7);
     depthBias(pixel.bias);
@@ -470,7 +480,7 @@ void Painter::n64Vertices(u32 at, bool lit) {
 // ---- Draws ----
 
 void Painter::n64(const N64Entry& e) {
-    if (cellX_ >= 0) {
+    if (cellX_ >= 0 && !layer_) { // The silhouettes have no memory here.
         return;
     }
     const unsigned count = std::min<unsigned>(e.pose->count, kGroupMatrices);

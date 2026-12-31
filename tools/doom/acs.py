@@ -177,6 +177,10 @@ def _decode(data, opcodes):
             # A new RunScript invocation starts with an empty operand stack.
             entries.add(after)
             pending.append((after, 0))
+        elif op.startswith("LSPEC") and not depth:
+            # A line special can suspend the script that runs it. ACS_Execute
+            # then continues after the special with an empty operand stack.
+            entries.add(after)
     return entries, {p: code[p] for p in sorted(depths)}
 
 

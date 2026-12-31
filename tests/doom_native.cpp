@@ -52,7 +52,7 @@ int match(const unsigned char* bytes, int length) {
     return 0;
 }
 
-enum State { SCRIPT_Running, SCRIPT_Delayed, SCRIPT_PleaseRemove, Invalid };
+enum State { SCRIPT_Running, SCRIPT_Delayed, SCRIPT_Suspended, SCRIPT_PleaseRemove, Invalid };
 struct Behavior {
     unsigned PC2Ofs(unsigned offset) const { return offset; }
     unsigned Ofs2PC(unsigned offset) const { return offset; }
@@ -65,6 +65,9 @@ State resume(int id, unsigned& pc, int& ticks) {
     int Stack[4]{}, sp = 0;
     unsigned runaway = 0;
     auto PushToStack = [&](int value) { Stack[sp++] = value; };
+    auto special = [&](int number, int script) {
+        if (number == 81 && script == 5) state = SCRIPT_Suspended;
+    };
     switch (id) {
 #include "lod_acs_native.inc"
     }
@@ -74,6 +77,16 @@ acs_native_done:
     return state;
 }
 
+// The script suspends itself. The next call starts at the instruction after the special.
+bool continuesAfterSpecial() {
+    const int id = match(special, sizeof special);
+    unsigned pc = 8;
+    int ticks = 0;
+    return id && resume(id, pc, ticks) == SCRIPT_Suspended && pc == 12 && !ticks &&
+           resume(id, pc, ticks) == SCRIPT_Delayed && pc == 15 && ticks == 7 &&
+           resume(id, pc, ticks) == SCRIPT_PleaseRemove;
+}
+
 bool scripts() {
     const int id = match(bytes, sizeof bytes);
     bytes[9] ^= 1;
@@ -81,7 +94,7 @@ bool scripts() {
     int ticks = 0;
     return id && !match(bytes, sizeof bytes) && resume(id, bad, ticks) == Invalid &&
            resume(id, pc, ticks) == SCRIPT_Delayed && pc == 11 && ticks == 7 &&
-           resume(id, pc, ticks) == SCRIPT_PleaseRemove;
+           resume(id, pc, ticks) == SCRIPT_PleaseRemove && continuesAfterSpecial();
 }
 
 constexpr std::uint8_t banks[]{0, 1, 1, 1, 2, 1};

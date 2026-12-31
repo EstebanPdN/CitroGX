@@ -245,8 +245,10 @@ bool Converter::samplerOf(const State& s, unsigned number, const Corner& corner,
         }
         rows = block ? unsigned(s.texels.size() - startByte) / rowBytes : load.bytes / rowBytes;
     }
-    const unsigned stored = load.tile ? (load.right >> 2) - (load.left >> 2) + 1
-                                      : (size == Bits4 ? rowBytes * 2 : rowBytes >> (size - 1));
+    // A tile load counts texels of its own size. Four-bit images load as eight-bit ones.
+    const unsigned stored = load.tile
+                                ? ((load.right >> 2) - (load.left >> 2) + 1) * (4u << load.size) / (4u << size)
+                                : (size == Bits4 ? rowBytes * 2 : rowBytes >> (size - 1));
     const unsigned tileSize[2]{(t.right - t.left) / 4u + 1, (t.bottom - t.top) / 4u + 1};
     const unsigned have[2]{stored, rows}, mask[2]{t.maskS, t.maskT}, mode[2]{t.modeS, t.modeT},
         shift[2]{t.shiftS, t.shiftT}, start[2]{t.left, t.top};
@@ -289,17 +291,24 @@ bool Converter::samplerOf(const State& s, unsigned number, const Corner& corner,
         warn(out, "texture width exceeds row stride");
         return false;
     }
+    std::vector<u8> rowsInOrder;
     if (block) {
+        // A load without a line step keeps the halves of each odd row exchanged, as the game stored them.
+        const unsigned half = size == Bits32 ? 8 : 4;
+        rowsInOrder.resize(std::size_t(rowBytes) * used[1]);
         for (unsigned y = 0; y < used[1]; ++y) {
+            const unsigned row = startByte + y * rowBytes;
             for (unsigned x = 0; x < bytes; ++x) {
-                if (!s.initialized[startByte + y * rowBytes + x]) {
+                const unsigned at = row + (y & 1 && s.exchanged[row + x] ? x ^ half : x);
+                if (at >= s.texels.size() || !s.initialized[at]) {
                     warn(out, "tile uses uninitialized texture memory");
                     return false;
                 }
+                rowsInOrder[std::size_t(y) * rowBytes + x] = s.texels[at];
             }
         }
     }
-    const u8* data = block ? s.texels.data() + startByte
+    const u8* data = block ? rowsInOrder.data()
                            : source_.bytes(from, std::size_t(rowBytes) * (used[1] - 1) + bytes);
     const Address* colors = s.palette.data() + (size == Bits4 ? 16 * t.palette : 0);
     const bool iaPalette = bits(s.modeHigh, 14, 2) == 3;
@@ -373,7 +382,7 @@ bool Converter::pairedSampler(const State& s, const Corner& corner, const List& 
                       bits(l, 15, 3) == 1 && bits(h, 12, 3) == 2 && bits(l, 12, 3) == 1 &&
                       bits(h, 9, 3) == 0 && bits(l, 9, 3) == 1;
     if (s.levels != 1 || s.tile >= 7 || bits(s.modeHigh, 20, 2) != 1 ||
-        !bits(s.modeHigh, 16, 1) || !lerp || bits(s.modeHigh, 17, 2)) {
+        !lerp || bits(s.modeHigh, 17, 2)) {
         warn(out, "unsupported texture LOD or combiner");
         return false;
     }

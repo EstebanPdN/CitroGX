@@ -208,6 +208,34 @@ bool aKeptUpperPictureHasNoDepth() {
     gx::stop();
     return true;
 }
+
+// A draw, a wait or an answer that arrives late belongs to the session that has ended.
+bool nothingOutlivesASession() {
+    CHECK(gx::start());
+    gx::beginStep(1);
+    gx::flat(upperPixels);
+    const auto question = gx::askDepth(50, 50);
+    box(0, 0, 400, 240, 0xFFFFFF, solid);
+    const auto* open = gx::keepBytes(16);
+    gx::endStep();
+    gx::finish();
+    u32 depth = 0;
+    CHECK(open && question != ~0u && gx::depthAnswer(question, depth));
+    gx::stop();
+    gx::waitRefresh(gx::refreshes() + 1000000); // No refresh comes.
+    CHECK(!gx::keepBytes(16) && !gx::vertexBytes(32) && !gx::keepSurface(paint));
+    box(0, 0, 400, 240, 0xFFFFFF, solid);
+    gx::flat(upperPixels);
+    gx::copyPicture(gx::Copy::Sharp, 0, 0, 400, 240);
+    CHECK(gx::start());
+    gx::beginStep(1);
+    CHECK(gx::askDepth(50, 50) != question);
+    gx::endStep();
+    gx::finish();
+    CHECK(!gx::depthAnswer(question, depth) && !gx::numbers().lost && clean());
+    gx::stop();
+    return true;
+}
 } // namespace
 
 int main() {
@@ -217,7 +245,7 @@ int main() {
     }
     const bool passed = waitsEndInEachSession() && aCopyReturnsToTheOpenPass() &&
                         rewindDropsLaterEntriesOfBothScreens() && aFullLowerScreenKeepsTheUpperPicture() &&
-                        aKeptUpperPictureHasNoDepth();
-    std::puts(passed ? "5 groups passed" : "FAILED");
+                        aKeptUpperPictureHasNoDepth() && nothingOutlivesASession();
+    std::puts(passed ? "6 groups passed" : "FAILED");
     return passed ? 0 : 1;
 }

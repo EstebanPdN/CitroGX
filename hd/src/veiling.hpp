@@ -11,4 +11,6 @@ extern std::atomic<unsigned> gVeiledTriangles; // Of the scenery and of things, 
 void gatherScenery(const Surface& surface, const Pose& pose, const native::Model& model, unsigned shape);
 // What hides things from an eye of this step, now and a step ago. False: nothing does.
 bool veilsOf(const Matrix& view, const Veil* (&veil)[2]);
+// Between two sessions: what the last one saw is no step of the next.
+void forgetVeils();
 } // namespace render

@@ -6,6 +6,117 @@
 namespace fast3d {
 using citrogx::native::Image;
 
+static void align(std::vector<u8>& data, std::size_t to) {
+    data.resize((data.size() + to - 1) / to * to);
+}
+
+void Converter::geometryOf(N64Pack& pack, std::vector<u8>& data, std::vector<u32>& firstVertex,
+                           std::vector<u32>& firstIndex) const {
+    pack.imageStart = u32(data.size()), pack.imageCount = u32(pictures_.size());
+    data.resize(data.size() + pictures_.size() * sizeof(Image));
+    align(data, 128);
+    pack.vertexStart = u32(data.size());
+    for (const List& l : lists_) {
+        firstVertex.push_back(pack.vertexCount);
+        if (!l.vertices.empty()) {
+            const auto* p = reinterpret_cast<const u8*>(l.vertices.data());
+            data.insert(data.end(), p, p + l.vertices.size() * sizeof(N64Vertex));
+        }
+        pack.vertexCount += u32(l.vertices.size());
+    }
+    align(data, 128);
+    pack.indexStart = u32(data.size());
+    for (const List& l : lists_) {
+        for (const Part& part : l.parts) {
+            firstIndex.push_back(pack.indexCount);
+            const auto* p = reinterpret_cast<const u8*>(part.indices.data());
+            data.insert(data.end(), p, p + part.indices.size() * 2);
+            pack.indexCount += u32(part.indices.size());
+        }
+    }
+    for (std::size_t i = 0; i < pictures_.size(); ++i) {
+        align(data, 128);
+        const std::size_t place = pack.imageStart + i * sizeof(Image);
+        Image image = pictures_[i].image;
+        image.data = std::int32_t(data.size() - place);
+        std::memcpy(data.data() + place, &image, sizeof image);
+        data.insert(data.end(), pictures_[i].pixels.begin(), pictures_[i].pixels.end());
+    }
+}
+
+void Converter::seal(N64Pack& pack, std::vector<u8>& data) {
+    static_assert(sizeof pack == 128);
+    align(data, 128);
+    pack.magic = N64_PACK_MAGIC, pack.version = N64_PACK_VERSION;
+    pack.size = u32(data.size());
+    pack.key = 2166136261u;
+    for (std::size_t i = sizeof pack; i < data.size(); ++i) {
+        pack.key = (pack.key ^ data[i]) * 16777619u;
+    }
+    std::memcpy(data.data(), &pack, sizeof pack);
+}
+
+bool Converter::writePack(const std::string& path, const std::vector<unsigned>& numbers,
+                          const std::vector<u8>& extra) const {
+    if (warnings() || combiners_.empty()) {
+        return false;
+    }
+    for (unsigned n : numbers) {
+        if (n >= lists_.size() || lists_[n].parts.size() > 0xFFFF) {
+            return false;
+        }
+    }
+    N64Pack pack{};
+    std::vector<u8> data(sizeof pack);
+    const auto put = [&](const auto& table, uint32_t& start, uint32_t& count) {
+        align(data, 16);
+        start = u32(data.size()), count = u32(table.size());
+        for (const auto& record : table) {
+            const auto* p = reinterpret_cast<const u8*>(&record);
+            data.insert(data.end(), p, p + sizeof record);
+        }
+    };
+    put(combiners_, pack.combinerStart, pack.combinerCount);
+    put(pixels_, pack.pixelStart, pack.pixelCount);
+    put(materials_, pack.materialStart, pack.materialCount);
+    put(extra, pack.extraStart, pack.extraSize);
+    align(data, 16);
+    // The tables of parts and lists need numbers that follow from the geometry. Reserve their room.
+    std::size_t partCount = 0;
+    for (const List& l : lists_) {
+        partCount += l.parts.size();
+    }
+    put(std::vector<N64FilePart>(partCount), pack.partStart, pack.partCount);
+    put(std::vector<N64FileList>(numbers.size()), pack.listStart, pack.listCount);
+    align(data, 16);
+    std::vector<u32> firstVertex, firstIndex, firstPart;
+    geometryOf(pack, data, firstVertex, firstIndex);
+    u32 part = 0;
+    for (const List& l : lists_) {
+        firstPart.push_back(part);
+        for (const Part& p : l.parts) {
+            static_assert(kLoose == ~0u); // The number that open() knows.
+            const N64FilePart record{p.material, firstIndex[part], u32(p.indices.size())};
+            std::memcpy(data.data() + pack.partStart + part++ * sizeof record, &record, sizeof record);
+        }
+    }
+    for (std::size_t i = 0; i < numbers.size(); ++i) {
+        const List& l = lists_[numbers[i]];
+        N64FileList record{firstPart[numbers[i]], u16(l.parts.size()), l.flags, firstVertex[numbers[i]],
+                           {}, {}, {}, {}};
+        std::copy(l.center, l.center + 3, record.center);
+        std::copy(l.extent, l.extent + 3, record.extent);
+        std::copy(l.primitive, l.primitive + 4, record.primitive);
+        std::copy(l.environment, l.environment + 4, record.environment);
+        std::memcpy(data.data() + pack.listStart + i * sizeof record, &record, sizeof record);
+    }
+    seal(pack, data);
+    std::ofstream file(path, std::ios::binary);
+    file.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+    file.close();
+    return bool(file);
+}
+
 bool Converter::write(const std::string& packPath, const std::string& tablesPath,
                       const std::vector<Name>& names, const std::vector<Texture>& textures,
                       const std::vector<Name>& looks) const {
@@ -29,49 +140,10 @@ bool Converter::write(const std::string& packPath, const std::string& tablesPath
         }
     }
     N64Pack pack{};
-    static_assert(sizeof pack == 128);
-    pack.magic = N64_PACK_MAGIC, pack.version = N64_PACK_VERSION;
     std::vector<u8> data(sizeof pack);
-    const auto align = [&](std::size_t to) { data.resize((data.size() + to - 1) / to * to); };
-    pack.imageStart = u32(data.size()), pack.imageCount = u32(pictures_.size());
-    data.resize(data.size() + pictures_.size() * sizeof(Image));
-    align(128);
-    pack.vertexStart = u32(data.size());
     std::vector<u32> firstVertex, firstIndex;
-    for (const List& l : lists_) {
-        firstVertex.push_back(pack.vertexCount);
-        if (!l.vertices.empty()) {
-            const auto* p = reinterpret_cast<const u8*>(l.vertices.data());
-            data.insert(data.end(), p, p + l.vertices.size() * sizeof(N64Vertex));
-        }
-        pack.vertexCount += u32(l.vertices.size());
-    }
-    align(128);
-    pack.indexStart = u32(data.size());
-    for (const List& l : lists_) {
-        for (const Part& part : l.parts) {
-            firstIndex.push_back(pack.indexCount);
-            const auto* p = reinterpret_cast<const u8*>(part.indices.data());
-            data.insert(data.end(), p, p + part.indices.size() * 2);
-            pack.indexCount += u32(part.indices.size());
-        }
-    }
-    for (std::size_t i = 0; i < pictures_.size(); ++i) {
-        align(128);
-        const std::size_t place = pack.imageStart + i * sizeof(Image);
-        Image image = pictures_[i].image;
-        image.data = std::int32_t(data.size() - place);
-        std::memcpy(data.data() + place, &image, sizeof image);
-        data.insert(data.end(), pictures_[i].pixels.begin(), pictures_[i].pixels.end());
-    }
-    align(128);
-    pack.size = u32(data.size());
-    u32 key = 2166136261u;
-    for (std::size_t i = sizeof pack; i < data.size(); ++i) {
-        key = (key ^ data[i]) * 16777619u;
-    }
-    pack.key = key;
-    std::memcpy(data.data(), &pack, sizeof pack);
+    geometryOf(pack, data, firstVertex, firstIndex);
+    seal(pack, data);
     std::ofstream file(packPath, std::ios::binary);
     file.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
 
@@ -112,7 +184,7 @@ bool Converter::write(const std::string& packPath, const std::string& tablesPath
         }
         t << "};\n";
     }
-    t << "const N64Tables n64Tables = {" << key << "u, combiners, " << combiners_.size()
+    t << "const N64Tables n64Tables = {" << pack.key << "u, combiners, " << combiners_.size()
       << (pixels_.empty() ? ", 0, " : ", pixels, ") << pixels_.size() << "};\n\n";
     const auto material = [&](const N64Material& m) {
         t << "{.image=" << m.image << ",.combiner=" << unsigned(m.combiner)

@@ -17,6 +17,7 @@
 #include <bitset>
 #include <cstdint>
 #include <cstdio>
+#include <deque>
 #include <functional>
 #include <map>
 #include <string>
@@ -161,6 +162,12 @@ public:
     // Returns false before opening the files if any conversion warnings remain.
     bool write(const std::string& pack, const std::string& tables, const std::vector<Name>& lists,
                const std::vector<Texture>& textures, const std::vector<Name>& materials) const;
+    // Write one file with its combiners, pixel states, materials and lists inside, for
+    // citrogx::n64::open(bank, pack). A list has the number of its place in `lists`, and a material
+    // that material() returned keeps its number. `extra` is for the program: poses, names, clips.
+    // Returns false before opening the file if any conversion warnings remain.
+    bool writePack(const std::string& pack, const std::vector<unsigned>& lists,
+                   const std::vector<u8>& extra = {}) const;
     void report(std::FILE* to) const;
     unsigned warnings() const { return unsigned(warnings_.size()); }
 
@@ -203,6 +210,7 @@ private:
         // valid bytes separately from color table entries.
         std::array<u8, 4096> texels{};
         std::bitset<4096> initialized;
+        std::bitset<4096> exchanged; // Loaded without a line step. See samplerOf().
         std::array<Address, 256> palette{};
         u8 primitive[4]{}, environment[4]{}, fog[4]{};
         bool ownPrimitive{}, ownEnvironment{}, ownFog{}, ownFogRange{};
@@ -266,16 +274,21 @@ private:
     void matrix(State& state, List& out, const Command& command, unsigned flags);
     void modify(State& state, List& out, unsigned index, unsigned field, u32 value);
     void warn(const List& at, const std::string& text);
+    // The images, vertices and indices of all lists, after what `data` has already.
+    void geometryOf(N64Pack& pack, std::vector<u8>& data, std::vector<u32>& firstVertex,
+                    std::vector<u32>& firstIndex) const;
+    static void seal(N64Pack& pack, std::vector<u8>& data);
 
     const Source& source_;
     Microcode code_;
     RasterPolicy policy_;
-    std::vector<N64Pixel> pixels_;
-    std::vector<List> lists_;
+    // The accessors return references. They stay valid while more lists follow.
+    std::deque<N64Pixel> pixels_;
+    std::deque<List> lists_;
     std::map<std::pair<Address, ListOptions>, unsigned> listNumbers_;
-    std::vector<N64Material> materials_;
+    std::deque<N64Material> materials_;
     std::map<std::string, unsigned> materialNumbers_;
-    std::vector<N64Combiner> combiners_;
+    std::deque<N64Combiner> combiners_;
     std::map<std::string, unsigned> combinerNumbers_;
     std::vector<Picture> pictures_;
     std::map<std::string, unsigned> pictureNumbers_;

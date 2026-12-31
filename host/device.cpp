@@ -252,7 +252,9 @@ bool start(void (*report)(const char*), bool post, bool dual, bool effects) {
     gGpu = std::make_unique<pica::Gpu>(*gMemory);
     const std::lock_guard hold(gLock);
     gReport = report;
-    gListsDone = gRefreshes = gAsked = 0;
+    gListsDone = gRefreshes = 0;
+    // Question numbers continue between sessions, so an old number has no answer in this one.
+    std::fill(std::begin(gQuestions), std::end(gQuestions), Question{});
     gTimes = {};
     for (Lcd& l : gLcd) {
         l.serial = 0, l.intermediate = false;

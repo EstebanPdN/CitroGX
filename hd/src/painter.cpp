@@ -468,7 +468,7 @@ void Painter::eye(const Eye& e) {
         canCullFaces_=visibility::perspective(moment_[k].view,moment_[k].projection);
     motion_ = -1;                    // The vertices' part may be another
     sendProjection();
-    ++stamp_;                        // What was made in front of the eye before is worth nothing now
+    stamp_ = ++gPoseStamp;           // What was made in front of the eye before is worth nothing now
     used_ = 0;
     last_ = nullptr;                 // Lights are measured in front of the eye
     if (hd_.reach > 0 && (cellX_ < 0 || closing_))
@@ -3808,7 +3808,8 @@ const Entry* Painter::copy(const CopyEntry& c, bool consecutive) {
     covers_[unsigned(c.copy)] = {(height - rim) / 256 - c.y * up, -c.height * up, 1 - c.x * across, -c.width * across,
                                  (height - std::max(rim, 0.5f)) / 256, 1 - (width - std::max(rim, 0.5f)) / 512, c.width, c.height};
     // The depth itself can be read where nothing changes it: what shows it only compares (m_Do_graphic.cpp, drawFar).
-    if (c.copy == Copy::Depth && !c.keep && cellX_ < 0 && fixed_.sun) {
+    // Next to a sun map there is no other place for it: a copy would lie in the map, so a kept one is not made.
+    if (c.copy == Copy::Depth && fixed_.sun) {
         w_->one(reg::PictureFlush, 1);
         w_->one(reg::UnitConfig, 1u << 16, 4);
         return nullptr;
@@ -3901,7 +3902,7 @@ void Painter::walk(const Record& record) {
     synced_ = 0;
     for (Moment& m : moment_) m.view = m.half = m.back = kUnit, m.moving = false, m.vertexPart = 0;
     moments_ = 1;
-    ++stamp_;
+    stamp_ = ++gPoseStamp;
     used_ = 0;
     fogBend_ = 0;                    // Not the curve that the list before ended with
 #ifdef CITROGX_HD_CHECK_PAIRS

@@ -530,6 +530,7 @@ void Painter::keepMaps(const Record& record, const Casters& casters) {
             float need = std::max(m.whole || m.wide ? 0 : m.away(center) / level.drift, turned(m) / level.turn);
             if (n == 1 && !m.whole && (broad != m.wide || (broad && !holds(m)))) need = std::max(need, 2.f);
             if (m.scenery != hd_.scenery || m.trees != trees || m.things != things) need = std::max(need, 3.f);
+            if (hd_.walled && isSoft(n) && m.softIndoors != softIndoors_) need = std::max(need, 3.f); // Another filter was chosen
             if (!m.known) need = 1e6f - float(n) + (n == unsigned(finest()) ? kSunLevels : 0); // The one that is read most comes first
             if (need > most) most = need, which = n;
         }
@@ -567,7 +568,10 @@ void Painter::keepMaps(const Record& record, const Casters& casters) {
         // Too much for what is left of this list: again in the next one.
         if (!piece(*bake_.map, bake_.next, record, casters)) return false;
         ++gHdSun[4];
-        if (++bake_.next == kPieces) bake_.map->hard = gPlainMaps || (softIndoors_ && hd_.walled && isSoft(bake_.level));
+        if (++bake_.next == kPieces) {
+            bake_.map->hard = gPlainMaps || (softIndoors_ && hd_.walled && isSoft(bake_.level));
+            bake_.map->softIndoors = softIndoors_;
+        }
         return true;
     };
     for (unsigned budget = unknown ? 2 * kPieces : 1; budget; --budget) {

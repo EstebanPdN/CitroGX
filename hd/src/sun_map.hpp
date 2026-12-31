@@ -49,6 +49,7 @@ struct Map {
     bool whole{};                    // It holds all of a room: it need not follow anybody
     bool wide{};                     // It was laid over a boss and the person: all of it is read
     bool hard{};                     // Its edges still have to become soft
+    bool softIndoors{};              // The filter it was finished for
     bool copied{};                   // The picture with what moves has everything else of this one, too
     unsigned scenery{};              // Hd::scenery
     std::uint32_t trees{};

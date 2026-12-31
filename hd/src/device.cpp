@@ -422,12 +422,10 @@ static bool allocate(void (*report)(const char*), bool isNew) {
         // sepia. Keep it independent of the shadow map between the two
         // pictures of a pose. No extra VRAM is taken from the atlas.
         gSharpLinear = linearMemAlign(kCopyBytes[1], 128);
-        if (gSharpLinear) {
-            std::memset(gSharpLinear, 0, kCopyBytes[1]);
-            flush(gSharpLinear, kCopyBytes[1]);
-            gCopy[1] = gSharpLinear;
-
-        }
+        if (!gSharpLinear) return false; // It would share its pixels with the sun map
+        std::memset(gSharpLinear, 0, kCopyBytes[1]);
+        flush(gSharpLinear, kCopyBytes[1]);
+        gCopy[1] = gSharpLinear;
     }
     // Reserve a wider RGBA4 target only on New. No additional depth buffer.
     gOutlines = isNew ? vramMemAlign(512 * 512 * 2,128) : nullptr;
@@ -475,7 +473,7 @@ static bool allocate(void (*report)(const char*), bool isNew) {
     }
     if (isNew && gSunPixels)
         gSun = {osConvertVirtToPhys(gSunPixels), gScreen.depth, u16(kSunSize), u16(kSunSize)};
-    gAsked = 0;
+    std::fill(std::begin(gQuestions), std::end(gQuestions), Question{}); // Their numbers go on: an old one stays unknown
     for (const u32 e : kJobEnds) gspSetEventCallback(GSPGPU_Event(e), onInterrupt, reinterpret_cast<void*>(e), false);
     gspSetEventCallback(GSPGPU_EVENT_VBlank0, onRefresh, nullptr, false);
     return true;
@@ -491,10 +489,12 @@ bool start(void (*report)(const char*), bool enhanced) {
 
 void stop() {
     const auto began = svcGetSystemTick();
+    bool late = false;
     LightLock_Lock(&gLock);
+    std::fill(std::begin(gHolds), std::end(gHolds), 1u); // A long hold is not a GPU that stopped
     while (!gStalled && (gHead != gTail || gPending >= 0 || gReadyCount)) {
         if (milliseconds(elapsed(svcGetSystemTick(), began)) > 4000) {
-            gStalled = true;
+            gStalled = late = true;
             break;
         }
         LightLock_Unlock(&gLock);
@@ -503,6 +503,8 @@ void stop() {
     }
     gSink = nullptr;
     gToKeep = 0;
+    const auto report = gReport;
+    gReport = nullptr;
     LightLock_Unlock(&gLock);
     gspSetEventCallback(GSPGPU_EVENT_VBlank0, nullptr, nullptr, false);
     for (const u32 e : kJobEnds) gspSetEventCallback(GSPGPU_Event(e), nullptr, nullptr, false);
@@ -510,6 +512,7 @@ void stop() {
         releaseBuffers();
         citrogx::detail::release(citrogx::detail::Owner::HD);
     }
+    if (report && late) report("GPU shutdown timed out. Buffers retained.\n");
 }
 
 static void releaseBuffers() {

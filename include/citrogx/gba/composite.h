@@ -207,7 +207,7 @@ static inline unsigned cgxGbaPlanLayer(CgxGbaBlend out[2], unsigned layer, uint8
         out[index] = fx;
         fx.complement = true;
         /* A semi-transparent OBJ keeps its brightness effect where it covers no second target. */
-        fx.effect = bright ? effect : CGX_GBA_FX_NONE;
+        fx.effect = bright ? effect : (unsigned)CGX_GBA_FX_NONE;
         fx.evy = bright ? brightness & 31u : 0;
         out[1 - index] = fx;
         return 2;

@@ -391,6 +391,18 @@ void keepLists(void (*sink)(unsigned, unsigned, const std::uint32_t*, std::size_
     device::keepLists(sink, pictures);
 }
 
+// Drop every pointer into step memory.
+static void forgetStep() {
+    gKept = nullptr;
+    gZone = nullptr;
+    gWhole = gParted = nullptr;
+    gQuads = nullptr;
+    gQuadsLeft = 0;
+    gQuadEntry = nullptr;
+    gOrigin[0] = gOrigin[1] = gOrigin[2] = 0;
+    gWorld = &gUnitWorld;
+}
+
 static void releaseResources() {
     device::stop();
     if (gFixedMemory) {
@@ -405,6 +417,11 @@ static void releaseResources() {
     if (gStepMemory) {
         device::releaseLinear(gStepMemory);
     }
+    // A draw after stop() gets no memory. It must not write into the block that was just released.
+    for (Record& r : gRecords) {
+        r.place(nullptr, 0);
+    }
+    forgetStep();
     gStepMemory = gFixedMemory = nullptr;
     gListMemory = nullptr;
     gFixed = {};
@@ -632,14 +649,7 @@ void beginStep(unsigned pictures) {
     r.firstPicture = gPictures;
     r.pictures = pictures;
     gPictures += pictures;
-    gKept = nullptr;
-    gZone = nullptr;
-    gWhole = gParted = nullptr;
-    gQuads = nullptr;
-    gQuadsLeft = 0;
-    gQuadEntry = nullptr;
-    gOrigin[0] = gOrigin[1] = gOrigin[2] = 0;
-    gWorld = &gUnitWorld;
+    forgetStep();
     gCopies = 0;
     gInStep = true;
 }
@@ -694,7 +704,10 @@ unsigned refreshes() {
     return device::refreshes();
 }
 void waitRefresh(unsigned count) {
-    device::waitRefresh(count);
+    // The refresh counter does not advance while the renderer is stopped.
+    if (gThread) {
+        device::waitRefresh(count);
+    }
 }
 
 unsigned step() {

@@ -432,8 +432,13 @@ void audit(Count& count) {
 // Every 16th step: both lists once more and each on its own, with nothing left out, must ask for the same. And what a list
 // on its own shows must be in those that went to the GPU.
 template <class Painter> void checkPairs(Painter& painter, const Record& r, const Words (&given)[2]) {
-    static u32* spare = static_cast<u32*>(device::linear(3 * kListWords * 4, 128));
-    static unsigned steps, lines;
+    static u32* spare;
+    static unsigned steps, lines, room;
+    if (room != kListWords) {        // Another profile has lists of another size
+        if (spare) device::releaseLinear(spare);
+        spare = static_cast<u32*>(device::linear(3 * kListWords * 4, 128));
+        room = spare ? kListWords : 0;
+    }
     if (!spare || steps++ % 16 || lines >= 400) return;
     Words w[3];
     const auto clean = [&](unsigned i) { w[i] = Words(spare + i * kListWords, spare + (i + 1) * kListWords); };
@@ -572,7 +577,25 @@ bool buildingCommands() { return gBuilding.load(std::memory_order_relaxed); }
 void costs(void (*line)(const char*), unsigned pictures) { gCostLine = line, gCostPictures = line ? pictures : 0; }
 void keepLists(void (*sink)(unsigned, unsigned, const std::uint32_t*, std::size_t), unsigned pictures) { device::keepLists(sink, pictures); }
 
+// Nothing more goes into the memory of a step that was handed over, or of a session that ended.
+static void closeRecord() {
+    gKept = nullptr;
+    gQuads = nullptr;
+    gQuadsLeft = 0;
+    gQuadEntry = nullptr;
+    gShared = nullptr;
+    gSharedLeft = 0;
+}
+static void forgetEye() {
+    gEye = gSightEye = nullptr;
+    gOrigin[0] = gOrigin[1] = gOrigin[2] = 0;
+    gWorld = &gUnitWorld;
+}
+
 static void releaseSession() {
+    closeRecord();
+    forgetEye();
+    gInStep = false;
     device::stop();
     if (device::stalled()) return;
     device::releaseLinear(gFixedMemory);
@@ -586,10 +609,10 @@ static void releaseSession() {
         device::releaseLinear(p);
         p = nullptr;
     }
-    gWatching = gInStep = false;
+    gWatching = false;
     gCostPictures = 0;
     gHold = 1;
-    forgetScenery();
+    forgetVeils();
 }
 
 bool start(void (*report)(const char*)) {
@@ -678,15 +701,8 @@ void beginStep(unsigned pictures) {
     r.pictures = pictures;
     device::hold(gPictures, pictures, gHold);
     gPictures += pictures;
-    gKept = nullptr;
-    gQuads = nullptr;
-    gQuadsLeft = 0;
-    gQuadEntry = nullptr;
-    gShared = nullptr;
-    gSharedLeft = 0;
-    gEye = gSightEye = nullptr;
-    gOrigin[0] = gOrigin[1] = gOrigin[2] = 0;
-    gWorld = &gUnitWorld;
+    closeRecord();
+    forgetEye();
     gCopies = 0;
     gInStep = true;
 }
@@ -716,6 +732,7 @@ void endStep() {
     if (!gInStep) return;
     if (gWatching) readPicture(gWatched[gStep & 3]), gWatchedStep[gStep & 3] = gStep;
     gInStep = false;
+    closeRecord();
     device::associateControls(record().firstPicture,record().pictures);
     publishStep(record());
     ++gStep;
@@ -772,7 +789,7 @@ Loud loudPixels() {
 
 unsigned refreshes() { return device::refreshes(); }
 void holdPictures(unsigned refreshes) { gHold = refreshes; }
-void waitRefresh(unsigned count) { device::waitRefresh(count); }
+void waitRefresh(unsigned count) { if (gThread) device::waitRefresh(count); } // Nobody counts them when it has stopped
 
 bool inStep() { return gInStep; }
 void* keepBytes(std::size_t size) { return gInStep ? record().bytes(size) : nullptr; }
@@ -797,9 +814,13 @@ native::Image* keepImage(native::PixelFormat format, unsigned widthLog2, unsigne
     return image;
 }
 
+// The next entry of the step that is open.
+template <class E> static E* put(Kind kind, bool aside = false) { return gInStep ? record().add<E>(kind, aside) : nullptr; }
+
 void camera(Slot slot, const Matrix& view, const float projection[4][4]) {
+    if (!gInStep) return;
     gEye = nullptr;
-    auto* e = record().add<CameraEntry>(Kind::Camera);
+    auto* e = put<CameraEntry>(Kind::Camera);
     if (!e) return;
     Last& last = gLast[unsigned(slot)];
     if (last.eye && last.step == gStep && !std::memcmp(&last.view, &view, sizeof view) && !std::memcmp(last.projection, projection, sizeof last.projection)) {
@@ -861,9 +882,9 @@ bool lens(float (&eye)[3], float (&ahead)[3], float& pixel) {
 }
 
 void flat(const float projection[4][4]) {
+    if (!gInStep) return;
     gEye = nullptr;
-    gEye = nullptr;
-    auto* e = record().add<CameraEntry>(Kind::Camera);
+    auto* e = put<CameraEntry>(Kind::Camera);
     if (!e) return;
     auto* eye = keep<Eye>();
     if (!eye) {
@@ -880,11 +901,11 @@ void flat(const float projection[4][4]) {
 }
 
 void viewport(float x, float y, float width, float height) {
-    if (auto* e = record().add<ViewportEntry>(Kind::Viewport)) e->x = x, e->y = y, e->width = width, e->height = height;
+    if (auto* e = put<ViewportEntry>(Kind::Viewport)) e->x = x, e->y = y, e->width = width, e->height = height;
 }
 
 void scissor(int x, int y, int width, int height) {
-    auto* e = record().add<ScissorEntry>(Kind::Scissor);
+    auto* e = put<ScissorEntry>(Kind::Scissor);
     if (!e) return;
     const auto right = std::int64_t(x) + width, bottom = std::int64_t(y) + height;
     if (width <= 0 || height <= 0 || right <= 0 || bottom <= 0 ||
@@ -901,14 +922,14 @@ void scissor(int x, int y, int width, int height) {
 static bool gActors;
 void actors(bool on) { gActors = on; }
 unsigned gFaint;
-void faintLater() { record().setAside(); }
-void faintNow() { record().takeAside(); }
+void faintLater() { if (gInStep) record().setAside(); }
+void faintNow() { if (gInStep) record().takeAside(); }
 
 static bool faint(const Pose& pose) { return pose.seen && pose.seen < 255; } // 0: only its shadow is wanted
 void mesh(const Surface* surface, const Pose* pose, const native::Model& model, unsigned shape) {
-    if (!surface || !pose || !surface->look || !pose->now || shape >= model.shapeCount) return;
+    if (!gInStep || !surface || !pose || !surface->look || !pose->now || shape >= model.shapeCount) return;
     gFaint += faint(*pose);
-    auto* e = record().add<MeshEntry>(Kind::Mesh, faint(*pose));
+    auto* e = put<MeshEntry>(Kind::Mesh, faint(*pose));
     if (!e) return;
     e->surface = surface;
     e->pose = pose;
@@ -919,9 +940,9 @@ void mesh(const Surface* surface, const Pose* pose, const native::Model& model, 
 }
 
 void copies(const Surface* surface, const Pose* pose, const native::Model& model) {
-    if (!surface || !pose || !surface->look || !pose->now || !pose->count || !model.shapeCount) return;
+    if (!gInStep || !surface || !pose || !surface->look || !pose->now || !pose->count || !model.shapeCount) return;
     gFaint += faint(*pose);
-    auto* e = record().add<MeshEntry>(Kind::Copies, faint(*pose));
+    auto* e = put<MeshEntry>(Kind::Copies, faint(*pose));
     if (!e) return;
     e->surface = surface;
     e->pose = pose;
@@ -937,7 +958,7 @@ const Pose* eye() {
 
 static BatchEntry* addBatch(const Surface* surface, const Pose* pose, Primitive primitive, std::uint16_t flags, unsigned stride, const void* vertices, unsigned count) {
     if (!surface || !pose || !surface->look || !pose->now || !vertices || !count) return nullptr;
-    auto* e = record().add<BatchEntry>(Kind::Batch);
+    auto* e = put<BatchEntry>(Kind::Batch);
     if (!e) return nullptr;
     e->surface = surface;
     e->pose = pose;
@@ -1057,7 +1078,7 @@ MovingVertex* mistQuads(const Surface* surface, unsigned count) {
 
 void copyPicture(Copy copy, float x, float y, float width, float height, bool keep) {
     if (gCopies == kMostCopies) return;
-    auto* e = record().add<CopyEntry>(Kind::Copy);
+    auto* e = put<CopyEntry>(Kind::Copy);
     if (!e) return;
     ++gCopies;
     e->copy = copy;
@@ -1068,7 +1089,7 @@ void copyPicture(Copy copy, float x, float y, float width, float height, bool ke
 
 constexpr float kUpright[4][4]{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
 static void silhouetteEntry(unsigned number) {
-    if (auto* e = record().add<SilhouetteEntry>(Kind::Silhouette)) e->number = std::uint8_t(number);
+    if (auto* e = put<SilhouetteEntry>(Kind::Silhouette)) e->number = std::uint8_t(number);
 }
 void silhouette(unsigned number) {
     if (!gInStep) return;
@@ -1113,8 +1134,9 @@ void configureCulling(bool bounds, bool faces, bool soft) {
     record().softIndoors = soft;
 }
 void brighten(bool glow) {
+    if (!gInStep) return;
     if (record().hd.gain <= 0 && record().hd.glow <= 0 && record().hd.corners <= 0) return;
-    if (auto* e = record().add<BrightenEntry>(Kind::Brighten)) e->glow = glow;
+    if (auto* e = put<BrightenEntry>(Kind::Brighten)) e->glow = glow;
 }
 
 unsigned askDepth(float x, float y) {
@@ -1129,12 +1151,12 @@ bool depthAnswer(unsigned question, std::uint32_t& depth) { return question != ~
 
 void readPicture(std::uint16_t* pixels) {
     if (!gInStep || !pixels) return;
-    if (auto* e = record().add<ReadEntry>(Kind::Read)) e->to = pixels, e->first = e->columns = 0;
+    if (auto* e = put<ReadEntry>(Kind::Read)) e->to = pixels, e->first = e->columns = 0;
 }
 void readMarks(std::uint32_t* pixels, unsigned firstColumn, unsigned columns) {
     if (!gInStep || !pixels || !columns || (firstColumn | columns) & 7 ||
         firstColumn >= device::kScreenWidth || columns > device::kScreenWidth - firstColumn) return;
-    if (auto* e = record().add<ReadEntry>(Kind::Read)) e->to = pixels, e->first = std::uint16_t(firstColumn), e->columns = std::uint16_t(columns);
+    if (auto* e = put<ReadEntry>(Kind::Read)) e->to = pixels, e->first = std::uint16_t(firstColumn), e->columns = std::uint16_t(columns);
 }
 std::uint8_t markAt(const std::uint32_t* pixels, unsigned column, unsigned y) { return std::uint8_t(pixels[device::depthWord(column, y)] >> 24); }
 bool drawn(unsigned step) {
@@ -1188,7 +1210,7 @@ bool waitDrawn(unsigned step) { return waitForResource(step,Fence::Storage); }
 
 bool stopped() { return device::stalled(); }
 
-void clearColor(std::uint32_t rgba) { record().clear = rgba; }
+void clearColor(std::uint32_t rgba) { if (gInStep) record().clear = rgba; }
 
 bool capture(std::uint8_t* pixels) { return device::capture(pixels); }
 bool captureNumbered(std::uint8_t* pixels, unsigned& shown) { return device::capture(pixels, &shown); }
