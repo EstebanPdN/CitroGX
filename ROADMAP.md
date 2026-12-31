@@ -61,3 +61,26 @@ case without a repeatable gain. Measure CPU work separately from GPU and VBlank 
   lid suspension, restart and audio continuity on hardware. Report untested cases separately.
 - Regenerate the manual and asset checksums from the approved revision, then verify the
   published downloads. A pull request alone does not publish a release.
+
+## Integrated changes by subsystem
+
+| Workstream | Implementation in 1.1 | How to review |
+|---|---|---|
+| Public API and assets | Recompile changed surfaces, keep the existing versioned file formats and distinguish the alternate renderer's layout. | [Migration](docs/techniques.md) |
+| Queue, memory and displays | Reject a second owner, preserve independent camera history, retain the upper LCD, finish a hidden transfer before record reuse and support the short queue. | [Handoff](tests/ownership.cpp) and [LCDs](tests/dual.cpp) |
+| Shadows | Keep stencil and projected marks, weighted maps, six or eight atlas slots, static and dynamic sunlight, close maps and optional indoor filtering. | [Coverage](docs/shadows.md) and [sun maps](hd/src/sunlight.cpp) |
+| Lighting | Preserve unlit and vertex colors. Offer painted normals, room light, direction, rim, edge, lamp, glow and ambient terms. | [Selection](hd/include/citrogx/hd.hpp) and [lamp windows](hd/src/lamp_window.hpp) |
+| Geometry and visibility | Clip receivers, group opaque draws by map, reject hidden geometry and optionally test skinned groups. | [Visibility](hd/src/veil.cpp) and [coverage checks](tests/hd) |
+| Textures and effects | Guard tall ETC1 images, retain layer and plane updates, import paired RGBA16 levels and keep existing water, fog, depth and bloom paths. | [Picture tests](tests/pictures.cpp) and [N64 comparison](tests/n64_paths.cpp) |
+| Time and stability | Compare two poses, reject invalid motion, keep queue pressure and input timing separate, cap suspend waits and join workers on stop. | [HD session](hd/src/render.cpp) and [device check](tests/hd_device.cpp) |
+| SNES and GBA | Use packed raster, ordered quads or indexed Canvas with the port's own ordering, tile and palette policy. | [C operations](docs/snes.md), [C++ operations](docs/book/snes.md) and [GBA](docs/gba.md) |
+| DS and N64 | Cover changing 4-bit and 8-bit text, packet reuse, model import, dynamic vertices and the original and specialized shader paths. | [DS guide](docs/ds.md) and [Fast3D](tools/n64/README.md) |
+| GX, Lua and Doom | Preserve the operation inventories and validate generated control flow, typed returns and resume points. | [GX](docs/gx.md), [Lua](docs/lua50-aot.md) and [Doom](docs/doom/README.md) |
+| ARM11 and PICA200 | Retain measured packed paths, the scalar reference, a smaller shader upload and specialized paths for vertex-heavy scenes. | [Measurements and validation](docs/validation.md) |
+
+## Remaining work before a public release
+
+The integration pull request is the review point. Run the console checks above before
+selecting new defaults for specific ports. A comparison in an emulator provides
+functional evidence but cannot establish physical memory bandwidth or input latency.
+Keep the 1.0 tag and downloads available to current users.

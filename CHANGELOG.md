@@ -1,11 +1,22 @@
 # Changes
 
-## Unreleased
+## 1.1.0 — Unreleased
+
+[Choose a renderer](docs/techniques.md) · [Compatibility and validation](docs/validation.md)
+
+### Selectable scene techniques
+
+- Add the optional `CitroGX::HD` renderer with compact and automatic profiles. Choose material lighting, a directional light or additional lamps. Select silhouettes, cached sun maps, a combination or no shadows.
+- Share the Wind Waker renderer's conservative visibility, painted lighting, shadow atlas, filtering worker, mist, projection queries and frame timing. Stop the worker before returning map memory.
+- Protect GSP ownership across the two scene backends, both C queues and DS video. Test refusal of a second start and repeated handoff.
+- Run separate device checks for the scene profiles, light maps and queue ownership.
 
 - Blend two shadow resolutions on opaque receivers and keep off-camera casters in the light window.
 - Generate normals across draw matrices and approximate a directional light around a local origin.
 - Limit the last level of tall ETC1 textures with the optional ImageGuardMip flag.
 - Recompile callers for Surface::blendAlpha. Native asset format 3 stays unchanged.
+
+### DS, GX and native scripting
 
 - Add [CitroGX::DS](docs/ds.md) for ARM11 arithmetic and PCM mixing, layers, lighting, projection and PICA200 submission to both screens.
 - Draw changing 4-bit and 8-bit text surfaces as color rectangles with palette banks, flips and scrolling.
@@ -20,17 +31,21 @@
 - Reject a nonfinite movement component before ARM fixed-point conversion. Run the contract tests on 3DS with `CITROGX_3DS_CONTRACTS`.
 - Nintendo DS ports can use [ds.hpp](include/citrogx/ds.hpp) to prepare brightness and fog colors and fit W-buffer fog to the 128 intervals of the PICA200.
 - Ports that manage their own GPU queue can append the engine’s triangle draws to an existing PICA200 list with [commands.hpp](include/citrogx/commands.hpp). The writer also accepts uniform rows in GPU order and repeated writes to one register. See [Chapter 3](docs/book/03-command-lists.md).
+
+### GBA and Canvas
+
 - Add optional [GBA helpers](docs/gba.md) for scanline tables, affine backgrounds, sprites, palettes, tile maps, memory transfers and composition. The [3DS example](examples/gba/main.cpp) checks the CPU operations and reads back a four-part picture.
 - Add a [build-time compiler](docs/gba-flow.md) for port-defined branches, loops, calls and sparse text controls. A C11 host target and the 3DS example exercise the same generated functions.
 
 - Add a [2D canvas](docs/book/03-command-lists.md#a-canvas-for-indexed-2d-draws) for native indexed draws, stencil masks and independent LCD transfers. The 3DS example verifies six results by reading back generated images.
+
 ### Native operations for SNES source ports
 
 - Added [reusable ARM11 and PICA200 operations](docs/snes.md) for planar tiles, maps, OAM priority, Mode 7, mosaic, windows, per-row effects and transfers.
 - Added an independent eight-voice block mixer. The application supplies the sample bank and interpolation weights.
 - Added a build-time tool for fixed tile overlays and a synthetic test suite for the host and 3DS.
 
-### Raster API
+### Raster and ordered drawing
 
 - Added a C interface for packed triangle lists, two texture planes, offscreen passes and independent RGB565 displays.
 - Added `cgxBlitTint` for opaque native textures. Adjacent blits of one texture can use different vertex colors in a single draw.
@@ -41,6 +56,9 @@
 
 - Add ordered quad lists for a caller-owned GX queue. The new path supports a palette and mask, alpha replacement, stereo replay and two-pass pixel-center sampling. See [Ordered quads](docs/book/quads.md).
 - Add the [postcard](examples/quads/main.cpp) with command bounds checks and LCD readback for both eyes.
+
+### Displays and Fast3D
+
 - Add optional 400 × 240 and 320 × 240 output with `startDual()`, `selectScreen()` and `captureBottom()`. The existing `start()` leaves the lower LCD to the application. The native data format stays at version 3.
 - Add the `dual_screen` example with touch input and tests for paired output on the software PICA200.
 - Document the [Fast3D equivalents](tools/n64/EQUIVALENCES.md). Add a host-only CMake target, expanded resource adapter, model matrix palettes, vertex edits, texture subranges, palette updates, explicit pixel states and an ordered collision visitor.
@@ -49,6 +67,11 @@
 - Add native N64 mesh draws, a PICA200 vertex program, six-stage combiners, state for dynamic draws and version 2 N64 packs. The existing scene file version stays unchanged.
 - Add lower-screen draws, upper-screen retention and cancellation of an open step. Track the latest upper picture independently of lower-only updates.
 - Keep caller geometry in the model cache key. Read only the used bytes in the last row of a cropped tile.
+- Resolve the eight N64 shader modes at build time with `startSpecialized()`. Keep the original smaller upload with `start()`.
+- Support matched trilinear RGBA16 tile pairs as a native two-level mip chain. Other active LOD cases continue to block export.
+
+### Doom and private drawing
+
 - Compile a fixed GZDoom package into native functions for ZScript, DECORATE and compact ACS. Check coverage and the linked ARM executable against the [operation inventory](docs/doom/operations.md).
 - Use [Doom materials and map passes](docs/doom/README.md) for masked sprites, fog, HUDs and cell-aligned maps.
 - Exercise native branches, rejected inputs and delayed ACS continuations with synthetic test data.
@@ -59,6 +82,12 @@
 - Add the optional `CITROGX_SHORT_QUEUE` build setting. Two command lists save 1,280 KiB of linear memory.
 - Submit a single offscreen picture with `endOffscreenStep()` to read a menu without displaying it.
 - Set a blend color or alpha per surface. Rebuild clients for the new `Surface` size. The model file format is unchanged.
+
+### ARM11 and validation
+
+- Share the ARMv6 register packing path between both scene renderers. Copy aligned runs of uniform rows with LDMIA and STMIA. Keep an unaligned fallback.
+- Convert pairs of GBA palette entries together. Use a 512-byte table for SNES brightness. Compare the optimized and scalar paths with generated data.
+- Add the 1.1 roadmap, build matrix, updated manual and on-device test programs. The pull request build includes the 3DSX examples and checks.
 
 ## [1.0](https://github.com/EstebanPdN/CitroGX/releases/tag/v1.0) - 2026-12-28
 

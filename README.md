@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/brand/header.svg" width="100%" alt="CitroGX Engine 1.0 for Nintendo 3DS">
+  <img src="docs/brand/header.svg" width="100%" alt="CitroGX Engine 1.1 for Nintendo 3DS">
 </p>
 
 <p align="center">
@@ -7,11 +7,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/EstebanPdN/CitroGX/releases/download/v1.0/CitroGX-Engine-1.0.pdf">Book (PDF)</a> ·
+  <a href="https://github.com/EstebanPdN/CitroGX/releases/download/v1.0/CitroGX-Engine-1.0.pdf">Book 1.0 (PDF)</a> ·
   <a href="docs/book/README.md">Read online</a> ·
   <a href="#examples">Examples</a> ·
   <a href="#build">Build</a> ·
-  <a href="https://github.com/EstebanPdN/CitroGX/releases/tag/v1.0">Download</a> ·
+  <a href="https://github.com/EstebanPdN/CitroGX/releases/tag/v1.0">Download 1.0</a> ·
   <a href="CHANGELOG.md">Changes</a>
 </p>
 
@@ -21,13 +21,28 @@
   <a href="https://www.patreon.com/c/EstebanPdN"><img src="docs/images/patreon.svg" width="216" height="46" alt="Support EstebanPdN on Patreon"></a>
 </p>
 
+CitroGX records draw calls for each game step. A second thread builds the command lists. Use it for a source port of a GameCube or Wii game, or for a new 3DS program.
+
+**Version 1.1 is in review.** Build this revision for the new renderers and port tools.
+The published packages and PDF above are for 1.0.
+
+[Choose a renderer](docs/techniques.md) · [Build all 21 programs](docs/validation.md) · [Roadmap](ROADMAP.md)
+
+| Port workload | Entry point |
+|---|---|
+| Standard scenes and paired LCDs | [Scene API](include/citrogx/render.hpp) and [dual-screen example](examples/dual_screen/main.cpp) |
+| Silhouettes, sunlight, lamps and visibility | [HD profiles](hd/include/citrogx/hd.hpp), [Nightfall](examples/lighting/main.cpp) and [cascade helpers](docs/shadows.md) |
+| Indexed sprites, GBA and SNES | [Canvas](include/citrogx/canvas.h), [GBA](docs/gba.md), [Raster](docs/snes.md) and [ordered lists](docs/book/quads.md) |
+| DS and N64 | [DS port modules](docs/ds.md) and [Fast3D](tools/n64/README.md) |
+| GX, Lua and Doom | [GX migration](docs/gx.md), [Lua 5.0](docs/lua50-aot.md) and [GZDoom](docs/doom/README.md) |
+
+### GX and script integration
+
 Source ports can opt into each of these features separately.
 
 - [Migrate 85 GX entry points](docs/gx.md) using typed state, [geometry blocks](docs/gx-geometry.md), [material and raster banks](docs/gx-state.md) and a renderer supplied by the port. The inventory lists the backend requirements and limits for each call.
 - [Compile Lua 5.0 control flow to C++](docs/lua50-aot.md) at build time. The generator covers all 35 instructions. The application supplies the value semantics and can use [native event callbacks](docs/lua50-host.md) for fixed bindings.
 - [Share a quad index table](docs/book/03-command-lists.md#resident-draws-and-indexed-quads) across glyphs and sprites.
-
-CitroGX records draw calls for each game step. A second thread builds the command lists. Use it for a source port of a GameCube or Wii game, or for a new 3DS program.
 
 <p>
   <picture>
@@ -103,6 +118,11 @@ Build [Night train](examples/snes/main.cpp) from source. It generates the scene 
 The optional [Fast3D converter and example](tools/n64/README.md) prepare indexed meshes and materials on a computer. The 3DS draws the result with a dedicated PICA200 vertex program. Ports can also submit dynamic vertices and update the lower LCD. See the [Fast3D equivalence table](tools/n64/EQUIVALENCES.md) and [n64.hpp](include/citrogx/n64.hpp) for the native API.
 
 ## Examples
+
+Start with [Nightfall](examples/lighting/main.cpp) to compare shadows and glow on the same
+geometry. It starts the compact painter, checks its pixels, then restarts with automatic
+selection. Press A for the silhouette atlas and B for glow. The [sunlight check](tests/hd_device.cpp)
+covers map updates, a local lamp and memory after restart.
 
 The examples generate all shapes and textures. You need no game files.
 
@@ -218,7 +238,9 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
 cmake --build build
 ```
 
-The build writes `build/libcitrogx.a` and one `.3dsx` file for each example.
+The default top-level build writes `build/libcitrogx.a`, the DS and HD libraries, and the
+examples that do not need a separate input. For the generated Fast3D pack, ARM contracts
+and device tests, follow [the full build](docs/validation.md#build-from-a-clean-checkout).
 
 ### Draw on a computer
 
@@ -276,7 +298,14 @@ The book shows how the 3DS draws a picture. It breaks down real frames from two 
 | [The games](docs/book/33-woods.md) | Full frames of *Twilight Princess* and *The Wind Waker*, one draw at a time |
 | [Appendices](docs/book/a-registers.md) | Registers, combiner equations, formats, GX to PICA200, functions and test results |
 
-**[Download the PDF](https://github.com/EstebanPdN/CitroGX/releases/download/v1.0/CitroGX-Engine-1.0.pdf)** or [read it online](docs/book/README.md).
+**[Download the 1.0 PDF](https://github.com/EstebanPdN/CitroGX/releases/download/v1.0/CitroGX-Engine-1.0.pdf)** or [read it online](docs/book/README.md).
+
+## Compatibility
+
+Recompile consumers for the new `Surface` layout. Native scene data stays at version 3.
+N64 packs retain their separate version 2. The [HD renderer](hd) uses its own source-port
+types. Keep their headers and the matching library together. The [migration guide](docs/techniques.md)
+covers queue ownership, fallback choices, LCD formats and the lifetime of shared buffers.
 
 ## Repository
 
@@ -284,6 +313,7 @@ The book shows how the 3DS draws a picture. It breaks down real frames from two 
 | :--- | :--- |
 | [include/citrogx](include/citrogx) | The public headers |
 | [src](src) | The engine and its vertex programs |
+| [hd](hd) | Optional Wind Waker scene renderer with compact and enhanced painters |
 | [host](host) | The software PICA200 and the computer build |
 | [examples](examples) | Scene examples, native port modules and pixel checks |
 | [tests](tests) | Tests of the formats, the vertex programs and the pictures |

@@ -36,8 +36,14 @@ python3 -IB tests/examples.py build/tests/host
 | `dual` | LCD pairs, scissor edges, color and depth reads, allocation failure and restart |
 | `snes` | Portable checks for tiles, objects, row effects, windows, affine sampling, transfers, audio and fixed overlays |
 | `ds_controls`, `ds_geometry`, `ds_program`, `ds_sequence`, `ds_textures` | Build-time input validation and native output for [DS ports](docs/ds.md) |
+| `hd_*` | Light and shadow selection, bounds, casts, visibility, tile assignment and timing helpers |
+| `n64_paths` | Compare all eight vertex paths on both LCDs and sample a native mip pair |
+| `normals`, `shadows` | Painted geometry, caster coverage, overlay and ETC1 limits |
+| `fast3d` and the other `n64_*` targets | Build-time conversion and paired texture handling |
+| `lua50_aot`, `lua50_demo`, `port_inventory` | Native control flow, callbacks and operation inventories |
 
-GitHub runs the test groups, the four host examples and the 3DS build on each push and pull request.
+GitHub runs the test groups, the five host examples and the 3DS build on each push and pull request.
+See [validation](docs/validation.md) for the complete build, portable fallback and hardware checklist.
 
 For the ARM11 checks, configure the 3DS build with `-DCITROGX_3DS_CONTRACTS=ON` and build `contracts_3dsx`. Run `contracts.3dsx` and check the final failure count. The 3DS build also exercises the live libctru queue.
 
@@ -84,10 +90,11 @@ The [book](docs/book/README.md) is a folder of Markdown files. GitHub shows them
 ```sh
 python3 -m venv build/venv
 build/venv/bin/pip install -r docs/book/requirements.txt
+build/venv/bin/python docs/book/build.py --check
 build/venv/bin/python docs/book/build.py
 ```
 
-- The script writes `build/CitroGX-Engine-1.0.pdf` and numbers the figures and the tables. It also writes the contents and the links between the chapters.
+- The script writes `build/CitroGX-Engine-1.1.pdf` and numbers the figures and the tables. It also writes the contents and the links between the chapters.
 - A code listing that names a file must match the lines in that file. If it is not, the script stops.
 - `docs/book/draw.py` draws the diagrams, and `docs/book/art.py` draws the cover and the first page of each chapter.
 - Use ASD-STE100 Issue 9 as a guide. Use one word for one meaning, and short sentences in the active voice.
@@ -99,6 +106,6 @@ build/venv/bin/python docs/book/build.py
 1. Set the version and the date in `CMakeLists.txt`, `CHANGELOG.md` and the links. A change of the API and a change of the data format have separate entries.
 2. Increase `native::kVersion` if an old file cannot load. Give the steps to convert it.
 3. Build from a clean copy. Run the tests, and open each example.
-4. Make a tag of the form `v1.0`. Use a third number for corrections.
+4. Make a tag of the form `v1.1`. Use a third number for corrections.
 5. Attach the book, the example `.3dsx` files and `SHA256SUMS`.
 6. Download the files and compare their checksums before you announce the release.
