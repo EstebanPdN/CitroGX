@@ -209,6 +209,9 @@ enum class Slot : std::uint8_t {
     Count
 };
 void camera(Slot slot, const Matrix& view, const float projection[4][4]);
+// The eye relative to origin(), its forward direction and the width of a pixel at unit distance.
+// Use a rigid view and a full-height projection. Unavailable outside a step or after flat().
+bool lens(float (&eye)[3], float (&ahead)[3], float& pixel);
 void flat(const float projection[4][4]); // For drawings on the screen's plane: no eye, no movement in between
 
 // Part of the screen in its own pixels, 400 x 240 from the upper left corner. An empty scissor lets nothing through.

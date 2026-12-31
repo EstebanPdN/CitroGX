@@ -84,7 +84,11 @@ bool exercise(Mesh& mesh, u16* pixels) {
         light.scenery = 1 + unsigned(light.walled);
         const auto plan = hd::choose({kind, lamps, hd::Filtering::SoftIndoors, true}, light);
         plan.apply();
+        float position[3]{}, ahead[3]{}, pixel = 0;
+        ok &= !gx::lens(position, ahead, pixel);
         gx::camera(gx::Slot::Scene, view, projection);
+        ok &= gx::lens(position, ahead, pixel) && ahead[2] == -1 && pixel == 1.f / 240 &&
+              position[2] + gx::origin()[2] == 400;
         gx::clearColor(0x102030ff);
         auto* image = gx::keepImage(native::PixelFormat::RGBA8, 3, 3);
         auto* pose = gx::keep<gx::Pose>();

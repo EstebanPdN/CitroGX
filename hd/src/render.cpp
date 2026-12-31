@@ -848,7 +848,19 @@ void camera(Slot slot, const Matrix& view, const float projection[4][4]) {
     if (slot == Slot::Scene) veilsOf(view, record().veil);
 }
 
+bool lens(float (&eye)[3], float (&ahead)[3], float& pixel) {
+    if (!gInStep || !gEye || gEye->flat || !(gEye->projection[1][1] > 0)) return false;
+    const auto& v = gEye->view.m;
+    for (unsigned i = 0; i < 3; ++i) {
+        eye[i] = -(v[0][i] * v[0][3] + v[1][i] * v[1][3] + v[2][i] * v[2][3]) - gOrigin[i];
+        ahead[i] = -v[2][i];
+    }
+    pixel = 2 / (gEye->projection[1][1] * device::kScreenHeight);
+    return true;
+}
+
 void flat(const float projection[4][4]) {
+    gEye = nullptr;
     gEye = nullptr;
     auto* e = record().add<CameraEntry>(Kind::Camera);
     if (!e) return;

@@ -917,7 +917,7 @@ void Painter::closeSun(const Record& record) {
         const auto before = count_.draws;
         const auto* base = reinterpret_cast<const u8*>(m.model);
         const Shape& s = reinterpret_cast<const Shape*>(base + m.model->shapes)[m.shape];
-        if (e->kind == Kind::Mesh && s.flags & ShapeSkin && !checkJoints_) { // Without a box of its own
+        if (e->kind == Kind::Mesh && s.flags & ShapeSkin) { // Without a box of its own
             const Matrix& joint = m.pose->now[reinterpret_cast<const u16*>(base + m.model->matrixTable)[reinterpret_cast<const Group*>(base + m.model->groups)[s.firstGroup].firstMatrix]];
             const float foot[3]{joint.m[0][3], joint.m[1][3], joint.m[2][3]};
             float there[3];
