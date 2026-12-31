@@ -17,9 +17,11 @@
 
 <p align="center">
   <a href="https://estebanpdn.github.io/"><img src="docs/images/website.svg" width="142" height="46" alt="Esteban’s Forge"></a>
-  <a href="https://discord.com/servers/esteban-s-forge-1533248895663210506"><img src="docs/images/discord-official.svg" width="166" height="46" alt="Join the Discord community"></a>
+  <a href="https://estebanpdn.github.io/discord"><img src="docs/images/discord-official.svg" width="166" height="46" alt="Join the Discord community"></a>
   <a href="https://www.patreon.com/c/EstebanPdN"><img src="docs/images/patreon.svg" width="216" height="46" alt="Support EstebanPdN on Patreon"></a>
 </p>
+
+<p align="center">This project was developed with the help of <a href="https://openai.com/codex/">OpenAI Codex</a> and <a href="https://claude.com/product/claude-code">Claude Code</a>.</p>
 
 CitroGX records draw calls for each game step. A second thread builds the command lists. Use it for a source port of a GameCube or Wii game, or for a new 3DS program.
 
