@@ -18,6 +18,18 @@
 - Add a [build-time compiler](docs/gba-flow.md) for port-defined branches, loops, calls and sparse text controls. A C11 host target and the 3DS example exercise the same generated functions.
 
 - Add a [2D canvas](docs/book/03-command-lists.md#a-canvas-for-indexed-2d-draws) for native indexed draws, stencil masks and independent LCD transfers. The 3DS example verifies six results by reading back generated images.
+### Native operations for SNES source ports
+
+- Added [reusable ARM11 and PICA200 operations](docs/snes.md) for planar tiles, maps, OAM priority, Mode 7, mosaic, windows, per-row effects and transfers.
+- Added an independent eight-voice block mixer. The application supplies the sample bank and interpolation weights.
+- Added a build-time tool for fixed tile overlays and a synthetic test suite for the host and 3DS.
+
+### Raster API
+
+- Added a C interface for packed triangle lists, two texture planes, offscreen passes and independent RGB565 displays.
+- Added `cgxBlitTint` for opaque native textures. Adjacent blits of one texture can use different vertex colors in a single draw.
+- Added RGB5 addition, subtraction and half intensity with per-pixel gates. A second material handles normalized targets that round to the nearest level.
+- Added a 3DS test with synthetic LCD probes and an independent comparison of 65,536 pairs of colors and control bits.
 
 ## [1.0](https://github.com/EstebanPdN/CitroGX/releases/tag/v1.0) - 2026-12-28
 

@@ -29,6 +29,7 @@ python3 -IB tests/examples.py build/tests/host
 | `contracts` | Memory of a step, matrices, texture formats and register words |
 | `shaders` | The paths through the vertex programs, and programs with a fault |
 | `pictures` | Pixels of pictures from the software PICA200 |
+| `snes` | Portable checks for tiles, objects, row effects, windows, affine sampling, transfers, audio and fixed overlays |
 | `ds_controls`, `ds_geometry`, `ds_program`, `ds_sequence`, `ds_textures` | Build-time input validation and native output for [DS ports](docs/ds.md) |
 
 GitHub runs the test groups, the four host examples and the 3DS build on each push and pull request.
@@ -36,6 +37,8 @@ GitHub runs the test groups, the four host examples and the 3DS build on each pu
 For the ARM11 checks, configure the 3DS build with `-DCITROGX_3DS_CONTRACTS=ON` and build `contracts_3dsx`. Run `contracts.3dsx` and check the final failure count. The 3DS build also exercises the live libctru queue.
 
 Run `canvas.3dsx` and `gba_native.3dsx` on a 3DS or in Azahar to check the GPU readbacks. Record the result of each row on the lower LCD.
+
+Run `snes.3dsx` and `raster.3dsx` in Azahar for the GPU readbacks. See the [source-port guide](docs/snes.md).
 
 Write a picture test for each fault that a player can see. Remove the correction and check that the test fails. Restore the correction and check that the test passes.
 

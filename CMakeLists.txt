@@ -16,6 +16,34 @@ function(citrogx_gba_checks target)
     target_compile_options(${target} PRIVATE -Wall -Wextra)
 endfunction()
 
+# Plain C preparation code. Each object is pulled in only when referenced.
+# The console build folds both objects into libcitrogx.a.
+add_library(citrogx_snes OBJECT src/snes/scanline.c src/snes/audio.c)
+target_include_directories(citrogx_snes PUBLIC include)
+target_compile_features(citrogx_snes PUBLIC c_std_11)
+target_compile_options(citrogx_snes PRIVATE -Wall -Wextra)
+
+function(citrogx_snes_checks)
+    set(overlays "${CMAKE_CURRENT_BINARY_DIR}/snes_overlays.c")
+    add_custom_command(
+        OUTPUT "${overlays}"
+        COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/snes_overlays.py" "${overlays}"
+        DEPENDS tests/snes_overlays.py tools/snes/overlays.py
+        COMMENT "Fold the synthetic tile overlays into native data"
+        VERBATIM)
+    add_executable(snes tests/snes.c tests/snes_cases.c tests/snes_tiles.c
+                   tests/snes_scanline.c tests/snes_audio.c "${overlays}")
+    target_compile_options(snes PRIVATE -Wall -Wextra)
+    if(CITROGX_HOST_TESTS)
+        target_link_libraries(snes PRIVATE citrogx_snes)
+        add_test(NAME snes COMMAND snes)
+    else()
+        target_sources(snes PRIVATE tests/snes_planes.c tests/rgb5.c)
+        target_link_libraries(snes PRIVATE CitroGX::CitroGX)
+        ctr_create_3dsx(snes NOSMDH)
+    endif()
+endfunction()
+
 option(CITROGX_HOST_TESTS "Build the host tests only" OFF)
 if(CITROGX_HOST_TESTS)
     enable_testing()
@@ -40,6 +68,7 @@ if(CITROGX_HOST_TESTS)
     target_compile_features(gba_contracts PRIVATE c_std_11)
     citrogx_gba_checks(gba_contracts)
     add_test(NAME gba_contracts COMMAND gba_contracts)
+    citrogx_snes_checks()
     add_test(NAME shaders COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/shaders.py")
 
     # The picture tests need picasso from devkitPro to assemble the vertex programs.
@@ -80,7 +109,11 @@ add_subdirectory(src/ds)
 ctr_add_shader_library(citrogx_canvas src/shaders/canvas.v.pica)
 dkp_add_embedded_binary_library(citrogx_canvas_bin citrogx_canvas)
 
+ctr_add_shader_library(citrogx_raster src/shaders/raster.v.pica)
+dkp_add_embedded_binary_library(citrogx_raster_bin citrogx_raster)
+
 add_library(citrogx STATIC
+    src/raster.cpp
     src/canvas.cpp
     src/bounds.cpp
     src/device.cpp
@@ -99,7 +132,7 @@ target_compile_features(citrogx PUBLIC cxx_std_20)
 target_include_directories(citrogx PUBLIC include PRIVATE "${shader_dir}")
 target_compile_options(citrogx PRIVATE -Wall -Wextra
     "$<$<COMPILE_LANGUAGE:CXX>:-fno-rtti;-fno-strict-aliasing>")
-target_link_libraries(citrogx PUBLIC CitroGX::DS ctru m PRIVATE citrogx_canvas_bin)
+target_link_libraries(citrogx PUBLIC CitroGX::DS ctru m PRIVATE citrogx_canvas_bin citrogx_raster_bin citrogx_snes)
 
 option(CITROGX_EXAMPLE "Build the examples" ${PROJECT_IS_TOP_LEVEL})
 if(CITROGX_EXAMPLE)
@@ -141,4 +174,12 @@ if(CITROGX_3DS_CONTRACTS)
     target_link_libraries(lua50_benchmark PRIVATE CitroGX::CitroGX)
     citrogx_lua50(lua50_benchmark examples/lua50/demo.json)
     ctr_create_3dsx(lua50_benchmark NOSMDH)
+endif()
+
+option(CITROGX_RASTER_TEST "Build the dual-screen pixel test" ${PROJECT_IS_TOP_LEVEL})
+if(CITROGX_RASTER_TEST)
+    add_executable(raster tests/raster.c tests/rgb5.c)
+    target_link_libraries(raster PRIVATE CitroGX::CitroGX)
+    ctr_create_3dsx(raster NOSMDH)
+    citrogx_snes_checks()
 endif()

@@ -218,6 +218,79 @@ The [equivalence guide](../gba.md) connects background tiles, object records, sc
 
 Run [GBA native](../../examples/gba/main.cpp) on the console or in Azahar. Check the four quadrants on the top screen and the result rows on the bottom. All 128 × 128 pixels have an independent expected value.
 
+## Packed triangles and two displays
+
+A port can produce a triangle list directly from tiles and sprite spans. Use
+[raster.h](../../include/citrogx/raster.h) when the port supplies its own frame loop.
+The raster and scene renderers each need exclusive use of GX.
+
+1. Initialize gfx with two double-buffered RGB565 displays. Call `cgxInit` once.
+2. Call `cgxBegin` to wait for the previous frame. Keep all borrowed inputs valid until that wait. Use a second set of vertices and atlas texels to prepare the next frame while the GPU reads the first set.
+3. Use `cgxTarget` for a VRAM texture. Use `cgxDraw` to send triangles. A vertex uses 16 bytes, with four signed shorts for position, two signed shorts for texture coordinates and four color bytes. The vertex program converts pixel edges and divides the texture coordinates by 4096.
+4. Call `cgxScreen` for each display that changes. Use `cgxBlit` and `cgxRect` in logical pixel coordinates. For a logical edge at (x, y), the physical edge is (240 − y, x). Raw triangles use physical coordinates.
+5. Call `cgxEnd` once per successful begin, including after a draw error. Check its result. An error discards the queue. A successful submission swaps only the requested displays after the transfers finish.
+6. Before releasing borrowed buffers, call `cgxWait` with a negative timeout, or check for success with a finite timeout. Then call `cgxShutdown` and exit gfx.
+
+The [command writer](../../src/raster.cpp) closes a batch before a texture, pass or transfer changes. It writes the framebuffer flush and invalidate commands before finalizing the list. Each part has its own cache flush. A new draw explicitly sets both sampler enables, the six stages and the pixel tests. A color-only display pass disables depth access.
+
+### Tint adjacent rectangles
+
+Use `cgxBlitTint` for a texture in native channel order. The source and
+destination use the same coordinates as `cgxBlit`. Supply a color in
+`0xFFBBGGRR` order. The draw ignores the high byte and stays opaque.
+Each vertex carries the color of its rectangle. Stage 0 multiplies the
+texture and vertex RGB channels. For example, `0xFF808080` gives about half
+intensity. Black texels stay black and white texels take the supplied color.
+
+Consecutive native blits of the same texture share a draw even when the tint
+changes. A batch with only white tints keeps the original texture operation.
+For an image uploaded as `0xAARRGGBB`, use `cgxBlit` with `argb` set to true.
+
+### Map layer rules to registers
+
+| Input rule | PICA200 operation |
+| --- | --- |
+| Discard transparent texels | Test alpha greater than zero before stencil and depth. |
+| Choose the visible background | Clear depth to zero and compare with GREATER. Reserve larger positive vertex depths for higher priorities. |
+| Let the first opaque sprite claim a pixel even behind a background | Clear stencil bit zero. Test NOT_EQUAL against one with mask one. Keep on stencil failure and replace on both depth outcomes. |
+| Add or subtract two planes | Bind RGBA8 images on units zero and one. Use the six stages below. |
+| Start a new screen or read the last target | Flush the framebuffer, change the address and invalidate cached samples. |
+
+### Keep five-bit arithmetic exact
+
+[The RGB5 material](../../include/citrogx/rgb5.h) stores a five-bit channel n as
+8n + 1 in each input plane. An alpha of 255 enables the operation on the first
+plane or permits halving on the second. An alpha of 127 clears the flag.
+
+Stage 0 saves the full sum or difference in the delayed combiner buffer. Stage 1
+averages the original inputs for addition so a saturated sum does not lose a bit.
+For subtraction it halves the clamped difference. Stage 2 selects the full or
+half result with the second plane's flag. Stage 3 corrects the bias and decodes
+the first plane's flag. Stage 4 selects the original or combined color. Stage 5
+sets opaque alpha and can expand the range for a normalized output.
+
+A truncating target drops three low bits. A normalized target can round 8n + 1
+to a lower level near white. In the rounding variant, stage 3 subtracts two
+units for half operations to place odd sums below the midpoint. Stage 5 adds
+7/255 of the result to itself. Choose the variant by comparing pixels.
+[The test](../../tests/rgb5.c) compares each result to integer arithmetic for
+32 × 32 channel pairs, four flag pairs and 16 operations. It retries a pixel
+mismatch with the rounding variant. A transfer failure fails the test.
+
+In `raster.3dsx`, each LCD has six bars. They check the four quadrants in
+reading order, the half-alpha overlay and the black border. Two more bars
+appear at the lower right of the bottom LCD. The upper bar checks six tints
+on white and black, a white tint and an ordinary blit on gray, and rejection
+of invalid inputs. The lower bar reports the RGB5 comparison. Green means
+success. Red means failure.
+
+### Use the native SNES operations
+
+The [source-port guide](../snes.md) maps tile, object, window, affine and
+color operations to the public C functions. It also describes which work
+belongs on ARM11, on PICA200 and on the build machine. Use `snes.3dsx`
+to check the nine groups of operations with synthetic inputs.
+
 <!-- navigation -->
 
 ---
