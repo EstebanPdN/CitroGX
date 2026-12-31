@@ -2,8 +2,26 @@ cmake_minimum_required(VERSION 3.21)
 project(CitroGX VERSION 1.0.0 LANGUAGES C CXX)
 
 option(CITROGX_HOST_TESTS "Build the host tests only" OFF)
+option(CITROGX_DEVICE_TESTS "Build the on-device regression checks" OFF)
+if(CITROGX_HOST_TESTS OR CITROGX_DEVICE_TESTS)
+    find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
+    set(fixture "${CMAKE_CURRENT_BINARY_DIR}/doom-fixture")
+    add_custom_command(
+        OUTPUT "${fixture}/fixture.inc" "${fixture}/lod_zs_native.inc" "${fixture}/lod_acs_native.inc"
+        BYPRODUCTS "${fixture}/doom-coverage.json"
+        COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/doom_fixture.py" "${fixture}"
+        DEPENDS tests/doom_fixture.py tools/doom/compile.py tools/doom/zscript.py tools/doom/acs.py
+        VERBATIM)
+    add_executable(doom_native tests/doom_native.cpp "${fixture}/fixture.inc")
+    target_compile_features(doom_native PRIVATE cxx_std_17)
+    target_include_directories(doom_native PRIVATE include "${fixture}")
+endif()
+
 if(CITROGX_HOST_TESTS)
     enable_testing()
+    add_test(NAME doom_native COMMAND doom_native)
+    add_test(NAME doom_converters COMMAND "${Python3_EXECUTABLE}" -IB
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/doom_converters.py")
     add_executable(contracts tests/contracts.cpp)
     target_compile_features(contracts PRIVATE cxx_std_20)
     target_include_directories(contracts PRIVATE include src)
@@ -12,7 +30,6 @@ if(CITROGX_HOST_TESTS)
     target_compile_features(doom_materials PRIVATE cxx_std_20)
     target_include_directories(doom_materials PRIVATE include)
     add_test(NAME doom_materials COMMAND doom_materials)
-    find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
     add_test(NAME shaders COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/shaders.py")
 
     # The picture tests need picasso from devkitPro to assemble the vertex programs.
@@ -91,8 +108,9 @@ if(CITROGX_EXAMPLE)
     endforeach()
 endif()
 
-option(CITROGX_DEVICE_TESTS "Build the on-device regression checks" OFF)
 if(CITROGX_DEVICE_TESTS)
+    target_link_libraries(doom_native PRIVATE ctru m)
+    ctr_create_3dsx(doom_native NOSMDH)
     add_executable(offscreen tests/offscreen.cpp)
     target_link_libraries(offscreen PRIVATE CitroGX::CitroGX)
     ctr_create_3dsx(offscreen NOSMDH)
