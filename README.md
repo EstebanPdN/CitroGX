@@ -53,6 +53,10 @@ This is one frame of *Twilight Princess* in its 3DS port, where the renderer sta
   </tr>
 </table>
 
+## Nintendo DS source ports
+
+The [Nintendo DS guide](docs/ds.md) maps model commands, textures, layers, lighting, arithmetic, sound and control flow to build tools, ARM11 routines and PICA200 packets. Link `CitroGX::DS` for direct access to the two screens and the libctru queue. Each mapping links to its tests and explains its limits.
+
 ## Effects
 
 <p>
@@ -209,6 +213,7 @@ The book shows how the 3DS draws a picture. It breaks down real frames from two 
 | [host](host) | The software PICA200 and the computer build |
 | [examples](examples) | Four programs. `scenes` has their shapes, textures and scenes |
 | [tests](tests) | Tests of the formats, the vertex programs and the pictures |
+| [include/citrogx/ds](include/citrogx/ds) and [src/ds](src/ds) | Native Nintendo DS port modules and 3DS video queue |
 | [docs/book](docs/book) | The source of the book |
 
 Read the [contribution guide](CONTRIBUTING.md) before you send a change.

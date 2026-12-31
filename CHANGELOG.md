@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add [CitroGX::DS](docs/ds.md) for ARM11 arithmetic and PCM mixing, layers, lighting, projection and PICA200 submission to both screens.
+- Prepare DS models, textures, controls, sequences and PICA vertex uploads at build time. Include synthetic cases for each module.
+
 - Close a complete render list or its borrowed tail with `Words::finishDraws()`. The final packet accounts for the length of the prefix.
 
 - The compiler prepares [draw packets](include/citrogx/packets.hpp), register masks, texture combiners and brightness levels. Indexed and array draws fill only two words after copying the selected packet.

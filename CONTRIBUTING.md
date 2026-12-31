@@ -28,8 +28,11 @@ python3 -IB tests/examples.py build/tests/host
 | `contracts` | Memory of a step, matrices, texture formats and register words |
 | `shaders` | The paths through the vertex programs, and programs with a fault |
 | `pictures` | Pixels of pictures from the software PICA200 |
+| `ds_controls`, `ds_geometry`, `ds_program`, `ds_sequence`, `ds_textures` | Build-time input validation and native output for [DS ports](docs/ds.md) |
 
-GitHub runs all three test groups, the four host examples and the 3DS build on each push and pull request.
+GitHub runs the test groups, the four host examples and the 3DS build on each push and pull request.
+
+For the ARM11 checks, configure the 3DS build with `-DCITROGX_3DS_CONTRACTS=ON` and build `contracts_3dsx`. Run `contracts.3dsx` and check the final failure count. The 3DS build also exercises the live libctru queue.
 
 Write a picture test for each fault that a player can see. Remove the correction and check that the test fails. Restore the correction and check that the test passes.
 

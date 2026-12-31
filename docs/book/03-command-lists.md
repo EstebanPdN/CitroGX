@@ -125,6 +125,8 @@ ramp.lookup(a, b, table, &error);
 
 The first 128 floats give the fraction of surface color at each interval's start. The other 128 give its change across the interval. The optional `error` measures the largest difference at a sample. Omit it to skip that calculation. Keep the table until the projection, offset, shift or densities change.
 
+The [Nintendo DS guide](../ds.md) links these steps to the build tools, register writers, video queue and tests.
+
 ### Keep the draw order on two screens
 
 A port can record both eyes and a lower screen in one queue. Before a clear or a transfer, close the list that draws the previous target. When you have the entire list, call `out.finishDraws()`. When the writer starts in the middle of a list, pass the length of the existing prefix in 32-bit words. The call writes eight or ten words. It flushes the color and depth caches, invalidates the framebuffer cache, clears early depth and aligns the end of the list. It returns false on a short buffer or an odd prefix. Do not call `finish()` again.
