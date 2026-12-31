@@ -32,6 +32,8 @@ CitroGX records draw calls for each game step. A second thread builds the comman
 
 This is one frame of *Twilight Princess* in its 3DS port, where the renderer started. Each sheet holds the draws of one group. The screen shows the picture after each group.
 
+Ports that already batch 2D tiles and sprites can use the [Canvas C API](include/citrogx/canvas.h). Read [how to record a frame](docs/book/03-command-lists.md#a-canvas-for-indexed-2d-draws) or run the [pixel checks](examples/canvas/main.cpp) in `canvas.3dsx`.
+
 ## What it does
 
 <table>

@@ -1,0 +1,11 @@
+; Clip-space mesh with signed 4.12 UVs. A whole mesh can scroll with one uniform.
+.fvec origin
+.fvec scale
+.out position position
+.out texcoord texcoord0
+.proc main
+    add r0, origin, v0
+    mov position, r0
+    mul texcoord, scale, v1
+    end
+.end

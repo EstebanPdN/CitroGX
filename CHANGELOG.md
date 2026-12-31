@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- Add a [2D canvas](docs/book/03-command-lists.md#a-canvas-for-indexed-2d-draws) for native indexed draws, stencil masks and independent LCD transfers. The 3DS example verifies six results by reading back generated images.
+
 ## [1.0](https://github.com/EstebanPdN/CitroGX/releases/tag/v1.0) - 2026-12-28
 
 First public release. This edition replaces the original two-example build of 1.0 (`7ea3240`).

@@ -223,40 +223,7 @@ void Painter::vertices(u32 at, u32 flags, unsigned stride) {
 }
 
 void Painter::indexed(u32 at, u32 count, bool strip) {
-    constexpr auto h = [](unsigned r, unsigned mask = 15) { return u32(mask << 16 | r); };
-    const u32 words[]{
-        strip ? 0x100u : 0x300u,
-        h(reg::PrimitiveConfig, 2),
-        1,
-        h(reg::PrimitiveRestart),
-        0x80000000u | (at - kVideoMemory),
-        h(reg::IndexBuffer),
-        count,
-        h(reg::VertexCount),
-        0,
-        h(reg::FirstVertex),
-        strip ? 0u : 0x100u,
-        h(reg::GeometryConfig, 2),
-        strip ? 0u : 0x100u,
-        h(reg::GeometryConfig2, 2),
-        0,
-        h(reg::StartDraw, 1),
-        1,
-        h(reg::DrawElements),
-        1,
-        h(reg::StartDraw, 1),
-        0,
-        h(reg::GeometryConfig, 2),
-        0,
-        h(reg::GeometryConfig2, 2),
-        1,
-        h(reg::VertexFunction),
-        0,
-        h(reg::PrimitiveConfig, 8),
-        0,
-        h(reg::PrimitiveConfig, 8),
-    };
-    w_->copy(words, std::size(words));
+    w_->indexed(at - kVideoMemory, count, strip);
     ++count_.draws;
     count_.triangles += strip ? count - 2 : count / 3;
 }

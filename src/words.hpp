@@ -197,6 +197,43 @@ public:
         *o++ = 0;
         at_ = o;
     }
+    // 30 words. The offset is in bytes from VertexBase.
+    void indexed(u32 offset, u32 count, bool strip) {
+        constexpr auto h = [](unsigned r, unsigned mask = 15) { return u32(mask << 16 | r); };
+        const u32 words[]{
+            strip ? 0x100u : 0x300u,
+            h(reg::PrimitiveConfig, 2),
+            1,
+            h(reg::PrimitiveRestart),
+            0x80000000u | offset,
+            h(reg::IndexBuffer),
+            count,
+            h(reg::VertexCount),
+            0,
+            h(reg::FirstVertex),
+            strip ? 0u : 0x100u,
+            h(reg::GeometryConfig, 2),
+            strip ? 0u : 0x100u,
+            h(reg::GeometryConfig2, 2),
+            0,
+            h(reg::StartDraw, 1),
+            1,
+            h(reg::DrawElements),
+            1,
+            h(reg::StartDraw, 1),
+            0,
+            h(reg::GeometryConfig, 2),
+            0,
+            h(reg::GeometryConfig2, 2),
+            1,
+            h(reg::VertexFunction),
+            0,
+            h(reg::PrimitiveConfig, 8),
+            0,
+            h(reg::PrimitiveConfig, 8),
+        };
+        copy(words, sizeof words / sizeof *words);
+    }
     // Reserve up to four words to align the list length to 16 bytes.
     void finish() {
         one(reg::Finalize, 0x12345678);

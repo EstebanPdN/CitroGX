@@ -45,7 +45,11 @@ add_custom_command(
     VERBATIM
 )
 
+ctr_add_shader_library(citrogx_canvas src/shaders/canvas.v.pica)
+dkp_add_embedded_binary_library(citrogx_canvas_bin citrogx_canvas)
+
 add_library(citrogx STATIC
+    src/canvas.cpp
     src/bounds.cpp
     src/device.cpp
     src/geometry.cpp
@@ -63,10 +67,15 @@ target_compile_features(citrogx PUBLIC cxx_std_20)
 target_include_directories(citrogx PUBLIC include PRIVATE "${shader_dir}")
 target_compile_options(citrogx PRIVATE -Wall -Wextra
     "$<$<COMPILE_LANGUAGE:CXX>:-fno-rtti;-fno-strict-aliasing>")
-target_link_libraries(citrogx PUBLIC ctru m)
+target_link_libraries(citrogx PUBLIC ctru m PRIVATE citrogx_canvas_bin)
 
 option(CITROGX_EXAMPLE "Build the examples" ${PROJECT_IS_TOP_LEVEL})
 if(CITROGX_EXAMPLE)
+    add_executable(canvas examples/canvas/main.cpp)
+    target_link_libraries(canvas PRIVATE CitroGX::CitroGX)
+    target_compile_options(canvas PRIVATE -Wall -Wextra)
+    ctr_create_3dsx(canvas NOSMDH)
+
     # The larger examples share shapes, textures and scenes.
     add_library(scenes STATIC
         examples/scenes/cave.cpp
