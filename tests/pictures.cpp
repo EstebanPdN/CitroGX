@@ -30,6 +30,16 @@ using namespace citrogx::hand;
 
 using Rgba = std::array<std::uint8_t, 4>;
 
+// Constant evaluation rejects indexing beyond the first member, even when the bytes are adjacent.
+static_assert([] {
+    constexpr pica::Color source{11, 22, 33, 44};
+    pica::Color copy{};
+    for (unsigned i = 0; i < 4; ++i) {
+        copy[i] = source[i];
+    }
+    return copy.r == 11 && copy.g == 22 && copy.b == 33 && copy.a == 44 && source[2] == 33;
+}());
+
 Rgba at(const host::Picture& p, unsigned x, unsigned y) {
     const auto* c = p.at(x, y);
     return {c[0], c[1], c[2], c[3]};

@@ -21,6 +21,11 @@ using u32 = std::uint32_t;
 
 struct Color {
     u8 r, g, b, a;
+
+    // The four fields are separate objects. A pointer to r cannot index the other three.
+    static constexpr u8 Color::*channels[]{&Color::r, &Color::g, &Color::b, &Color::a};
+    constexpr u8& operator[](unsigned i) { return this->*channels[i]; }
+    constexpr u8 operator[](unsigned i) const { return this->*channels[i]; }
 };
 
 // Map console addresses to host blocks. Map one block twice for a physical and a virtual address.
