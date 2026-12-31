@@ -32,9 +32,9 @@ add_custom_command(
     VERBATIM
 )
 
-# Use every engine source except the console device. New files in src/ join the build.
+# The host replaces the device and does not provide GPUCMD or the 3DS quad shader.
 file(GLOB engine CONFIGURE_DEPENDS "${root}/src/*.cpp" "${root}/src/*.c")
-list(REMOVE_ITEM engine "${root}/src/device.cpp")
+list(REMOVE_ITEM engine "${root}/src/device.cpp" "${root}/src/quads.cpp")
 file(GLOB pica CONFIGURE_DEPENDS pica*.cpp)
 add_library(citrogx_host STATIC
     ${engine}

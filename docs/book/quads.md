@@ -4,7 +4,7 @@ Some games already provide the draw order. A background can be a set of tile str
 the world can be a list of spans, and a status panel can be one image. In this
 case the game can call [QuadList](../../include/citrogx/quads.hpp) directly.
 The [postcard example](../../examples/quads/main.cpp) uses a libctru queue and
-reads back both images. It needs no game files.
+reads back both images. It needs no game files. This API requires the 3DS build.
 
 ## Keep the order
 
