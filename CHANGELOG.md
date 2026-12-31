@@ -8,6 +8,7 @@
 - Recompile callers for Surface::blendAlpha. Native asset format 3 stays unchanged.
 
 - Add [CitroGX::DS](docs/ds.md) for ARM11 arithmetic and PCM mixing, layers, lighting, projection and PICA200 submission to both screens.
+- Draw changing 4-bit and 8-bit text surfaces as color rectangles with palette banks, flips and scrolling.
 - Prepare DS models, textures, controls, sequences and PICA vertex uploads at build time. Include synthetic cases for each module.
 
 - Add a [GX source adapter](docs/gx.md) with a per-call migration table, bounded geometry blocks, image conversion, transform helpers and precomputed PICA200 material and raster banks.
