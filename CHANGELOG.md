@@ -1,5 +1,17 @@
 # Changes
 
+## Unreleased
+
+- Add [CitroGX::DS](docs/ds.md) for ARM11 arithmetic and PCM mixing, layers, lighting, projection and PICA200 submission to both screens.
+- Prepare DS models, textures, controls, sequences and PICA vertex uploads at build time. Include synthetic cases for each module.
+
+- Close a complete render list or its borrowed tail with `Words::finishDraws()`. The final packet accounts for the length of the prefix.
+
+- The compiler prepares [draw packets](include/citrogx/packets.hpp), register masks, texture combiners and brightness levels. Indexed and array draws fill only two words after copying the selected packet.
+- Reject a nonfinite movement component before ARM fixed-point conversion. Run the contract tests on 3DS with `CITROGX_3DS_CONTRACTS`.
+- Nintendo DS ports can use [ds.hpp](include/citrogx/ds.hpp) to prepare brightness and fog colors and fit W-buffer fog to the 128 intervals of the PICA200.
+- Ports that manage their own GPU queue can append the engine’s triangle draws to an existing PICA200 list with [commands.hpp](include/citrogx/commands.hpp). The writer also accepts uniform rows in GPU order and repeated writes to one register. See [Chapter 3](docs/book/03-command-lists.md).
+
 ## [1.0](https://github.com/EstebanPdN/CitroGX/releases/tag/v1.0) - 2026-12-28
 
 First public release. This edition replaces the original two-example build of 1.0 (`7ea3240`).
