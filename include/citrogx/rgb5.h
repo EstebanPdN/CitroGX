@@ -23,7 +23,7 @@ enum {
 static inline CgxStage cgxRgb5Expand(bool opaque) {
     // P = P * 7/255 + P maps values near 8*n to the normalized range.
     CgxStage stage = {GPU_TEVSOURCES(GPU_PREVIOUS, GPU_CONSTANT, GPU_PREVIOUS) |
-                          ((opaque ? GPU_CONSTANT : GPU_PREVIOUS) << 16),
+                          ((uint32_t)(opaque ? GPU_CONSTANT : GPU_PREVIOUS) << 16),
                       0, GPU_MULTIPLY_ADD, 0xFF070707, 0};
     return stage;
 }
