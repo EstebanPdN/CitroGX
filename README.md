@@ -1,4 +1,12 @@
 <p align="center">
+  <a href="https://github.com/EstebanPdN/CitroGX/releases"><img src="https://img.shields.io/github/v/release/EstebanPdN/CitroGX?include_prereleases&amp;sort=date&amp;display_name=tag&amp;label=release&amp;color=207451" alt="Newest release including prereleases" height="22"></a>
+  <a href="https://github.com/EstebanPdN/CitroGX/actions/workflows/checks.yml"><img src="https://img.shields.io/github/actions/workflow/status/EstebanPdN/CitroGX/checks.yml?branch=main&amp;label=3DS%20build" alt="Status of 3DS build" height="22"></a>
+  <a href="https://github.com/EstebanPdN/CitroGX/releases"><img src="https://img.shields.io/github/downloads/EstebanPdN/CitroGX/total?label=downloads&amp;color=29698A" alt="Downloads of all GitHub release assets, including checksums and QR codes" height="22"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/EstebanPdN/CitroGX?label=license" alt="Engine license" height="22"></a>
+  <a href="https://github.com/EstebanPdN/CitroGX"><img src="https://img.shields.io/github/stars/EstebanPdN/CitroGX?style=flat&amp;color=a56c19&amp;label=stars" alt="GitHub stars" height="22"></a>
+</p>
+
+<p align="center">
   <img src="docs/brand/header.svg" width="100%" alt="CitroGX Engine 1.0 for Nintendo 3DS">
 </p>
 
@@ -11,7 +19,7 @@
   <a href="docs/book/README.md">Read online</a> ·
   <a href="#examples">Examples</a> ·
   <a href="#build">Build</a> ·
-  <a href="https://github.com/EstebanPdN/CitroGX/releases/tag/v1.0">Download</a> ·
+  <a href="https://github.com/EstebanPdN/CitroGX/releases/latest">Download</a> ·
   <a href="CHANGELOG.md">Changes</a>
 </p>
 
