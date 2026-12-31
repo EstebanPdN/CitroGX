@@ -645,6 +645,7 @@ int main() {
     RUN(checkDsGeometry);
     RUN(checkDsLayers);
     RUN(checkDsText);
+    RUN(checkDsText8);
     RUN(checkDsLighting);
     RUN(checkDsMixer);
     RUN(checkDsRaster);

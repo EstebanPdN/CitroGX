@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Add [CitroGX::DS](docs/ds.md) for ARM11 arithmetic and PCM mixing, layers, lighting, projection and PICA200 submission to both screens.
-- Draw changing 4-bit text surfaces as color rectangles with palette banks, flips and scrolling.
+- Draw changing 4-bit and 8-bit text surfaces as color rectangles with palette banks, flips and scrolling.
 - Prepare DS models, textures, controls, sequences and PICA vertex uploads at build time. Include synthetic cases for each module.
 
 - Close a complete render list or its borrowed tail with `Words::finishDraws()`. The final packet accounts for the length of the prefix.

@@ -113,3 +113,49 @@ inline bool checkDsText() {
     cells[0] = 3;
     return !textRectangles(p, [](int, int, int, int, unsigned) { return true; });
 }
+
+inline bool checkDsText8() {
+    using namespace citrogx::ds;
+    std::uint8_t tiles[128]{};
+    std::uint16_t cells[32]{};
+    TextPlane p{cells, 1, tiles, 2, 3, 0, true};
+    std::memset(tiles + 64, 203, 64);
+    for (auto& c : cells) {
+        c = 0xf001;
+    }
+    unsigned count = 0;
+    auto emit = [&](int x, int y, int width, int height, unsigned ink) {
+        ++count;
+        return !x && !y && width == 256 && height == 8 && ink == 203;
+    };
+    if (!textRectangles(p, emit) || count != 1) {
+        return false;
+    }
+    for (auto& c : cells) {
+        c = 0;
+    }
+    cells[0] = cells[1] = 0x1001;
+    p.scrollX = 13;
+    count = 0;
+    if (!textRectangles(p,
+                        [&](int x, int y, int width, int height, unsigned ink) {
+                            ++count;
+                            return !y && height == 8 && ink == 203 &&
+                                   ((x == 243 && width == 13) || (x == 0 && width == 3));
+                        }) ||
+        count != 2) {
+        return false;
+    }
+    std::memset(tiles + 64, 0, 64);
+    tiles[64 + 63] = 193;
+    cells[0] = 0xfc01;
+    cells[1] = 0;
+    p.scrollX = 0;
+    count = 0;
+    return textRectangles(p,
+                          [&](int x, int y, int w, int h, unsigned ink) {
+                              ++count;
+                              return !x && !y && w == 1 && h == 1 && ink == 193;
+                          }) &&
+           count == 1;
+}
