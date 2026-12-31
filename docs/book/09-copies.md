@@ -109,6 +109,44 @@ Most of the scene has a high byte between 0 and 3, because depth is not linear. 
 > [!CAUTION]
 > Do not filter the bytes of a depth picture. Between two adjacent pixels, the low byte can go from 255 to 0, and the mean of the two is an incorrect distance. Use *nearest* for these textures.
 
+## Update a plane by rows
+
+For an interface that changes in strips, use a 256 × 512 RGBA8 plane.
+During a single-picture step, call `planeRows(firstRow, rows)` once. Both
+arguments must be multiples of eight. The range must be nonempty and fit
+inside the plane. Check the returned pointer before writing.
+
+Write 256 words per row, left to right, in `0xRRGGBBAA` order. The first
+word goes to column zero of `firstRow`. The GPU tiles the new rows before
+the first draw. Bind `planeImage()` to sample them with nearest filtering.
+The top left corner is (0, 1). The bottom edge of the first 16 rows is
+at *t* = 1 − 16/512.
+
+For example, initialize the first 16 rows with `planeRows(0, 16)`. In a
+later step, use `planeRows(8, 8)` to replace the lower eight rows. The
+upper eight keep their previous pixels. Only sample rows you have already
+written. The plane shares its storage with `Copy::Sharp`, so a sharp copy
+can overwrite those pixels.
+
+## Draw into a small layer
+
+For a map or a panel, draw directly into a 128 × 128 RGBA8 image. In a
+single-picture step, call `beginLayer()` and check that it succeeds. This
+selects an unrotated target with a full viewport and scissor. With the
+initial identity projection, the upper left corner is at (−1, 1).
+
+Draw a background first. The layer starts with the old contents of the
+buffer. Disable depth and stencil for all its draws. Call `picture()` to
+restore the screen viewport and scissor, then set the screen camera again.
+Only now bind `layerImage()` to a surface. The upper left texture coordinate
+is (0, 1) and the lower right is (1, 0). Nearest filtering gives each texel
+a 2 × 2 block of pixels when drawn at twice its size.
+
+The layer shares the first 128 × 128 texels of `Copy::Soft`. Finish reading
+the layer before the next soft copy or layer draw. The
+[device check](../../tests/offscreen.cpp) shows the full image at its native
+size and doubles the first 112 rows to fit the 240-pixel screen.
+
 ## Draw a menu in private
 
 Use `beginStep(1)` and record the draws. Add a readback with `readPicture()`

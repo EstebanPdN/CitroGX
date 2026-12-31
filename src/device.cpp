@@ -1,3 +1,4 @@
+#include "citrogx/render.hpp"
 #include "device.hpp"
 
 #include <3ds.h>
@@ -44,7 +45,7 @@ LightLock gLock = 1;
 bool gActive;
 LightEvent gListEvent[unsigned(Waiter::Count)];
 unsigned gRefreshes;
-constexpr unsigned kMostJobs = 2 * kMostParts + kMostLoads + 1; // Of one frame.
+constexpr unsigned kMostJobs = 2 * kMostParts + kMostLoads + 2; // Include one optional plane upload.
 Job gJobs[128];
 static_assert(4 * kMostJobs <= std::size(gJobs));
 unsigned gHead, gTail; // Next free slot and current job.
@@ -640,6 +641,10 @@ bool validFrame(const Load* loads, unsigned loadCount, const Part* parts, unsign
     if (!parts || !count || count > kMostParts || loadCount > kMostLoads || (loadCount && !loads)) {
         return false;
     }
+    if (parts[0].plane && (!parts[0].rows || parts[0].firstRow >= 512 ||
+        parts[0].rows > 512 - parts[0].firstRow || ((parts[0].firstRow | parts[0].rows) & 7))) {
+        return false;
+    }
     for (unsigned i = 0; i < count; ++i) {
         const Part& p = parts[i];
         if (!p.words || !p.count || p.count % 4 || p.count > SIZE_MAX / sizeof(u32) - 8) {
@@ -659,7 +664,8 @@ void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part*
         return;
     }
     if (!validFrame(loads, loadCount, parts, count) ||
-        gHead - gTail + 1 + loadCount + 2 * count > std::size(gJobs)) {
+        gHead - gTail + 1 + loadCount + 2 * count +
+            unsigned(parts[0].plane != nullptr) > std::size(gJobs)) {
         const auto report = gReport;
         stallLocked();
         LightLock_Unlock(&gLock);
@@ -680,6 +686,12 @@ void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part*
             LightLock_Unlock(&gLock);
             return;
         }
+    }
+    if (const auto& p = parts[0]; p.plane) {
+        const u32 size = (p.rows << 16) | 256;
+        const u32 out = u32(gCopy[unsigned(Copy::Sharp)]) + p.firstRow * 1024;
+        add({{0x01000103, u32(p.plane), out, size, size, 2, 0, 0},
+             1u << GSPGPU_EVENT_PPF, JobKind::Copy, false, picture, 0, 0});
     }
     for (unsigned i = 0; i < loadCount; ++i) {
         addLoad(picture, loads[i]);

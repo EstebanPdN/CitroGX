@@ -289,6 +289,21 @@ void keepPicture(void* pixels);
 void emptyPicture();
 void emptyPicture(const std::uint8_t (&rgba)[4]);
 
+// Write rows of 256 RGBA8 pixels (0xRRGGBBAA). The transfer unit tiles these
+// into Copy::Sharp before the first draw. Unchanged rows persist. Use one
+// range per single-picture step, both values multiples of eight within 512.
+// Returns null on invalid input, duplicate requests or step storage exhaustion.
+// Do not use Copy::Sharp for other work while retaining this plane.
+std::uint32_t* planeRows(unsigned firstRow, unsigned rows);
+const native::Image* planeImage(); // Nearest filtering. (0,1) is the top left.
+
+// Borrow the first 128 x 128 texels of Copy::Soft as a nearest-filtered RGBA8 layer.
+// Use a single-picture step. Call picture() before sampling layerImage(). The top
+// left is (s=0, t=1). Use no depth or stencil. A new layer or Soft copy replaces it.
+// Set your own camera after picture(). Do not read the layer while drawing into it.
+bool beginLayer();
+const native::Image* layerImage();
+
 // Select and clear a 128 x 128 cell by index. Draw without depth in cell coordinates.
 // Both pictures share the cells. Call picture() to restore the viewport and scissor.
 // Set the camera again after picture().

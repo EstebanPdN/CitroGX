@@ -66,6 +66,8 @@ struct Part {
     void* to;           // Destination of the copy.
     u16 first, columns; // Screen columns in multiples of eight for ReadDepth.
     const u32* audit{}; // Optional reference copy for diagnostics.
+    const void* plane{}; // Optional linear RGBA8 rows, before the first list.
+    unsigned firstRow{}, rows{};
 };
 constexpr unsigned kMostParts = 8;
 struct Load {

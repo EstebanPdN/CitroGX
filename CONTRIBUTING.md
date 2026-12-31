@@ -40,7 +40,8 @@ Configure the 3DS build with `-DCITROGX_DEVICE_TESTS=ON`. Build and open
 the RGB565 samples over green must be `64C0`, `07E0` and `F800`.
 All three transparent holes must stay green. The visible background stays
 blue. The test also compares the complete LCD captures before and after
-the private step.
+the private step. It checks a small layer at 1× and 2× and checks an
+interface texture across two partial updates. The last line must say PASS.
 
 ## Examine a change of the pictures
 

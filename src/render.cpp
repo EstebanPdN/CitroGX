@@ -131,7 +131,7 @@ void makeTargetQuads(Vertex* corner) {
 
 // Build the shared images, the quad indices and the vertex programs.
 bool makeFixed() {
-    constexpr unsigned kImages = 7 + device::kCopies + device::kGlows;
+    constexpr unsigned kImages = 9 + device::kCopies + device::kGlows;
     constexpr std::size_t kRecords = 512, kRamp = 256 * 8 * 2, kWhite = 8 * 8 * 2,
                           kIndices = kQuads * 6 * 2;
     static_assert(kImages * sizeof(native::Image) <= kRecords);
@@ -191,6 +191,8 @@ bool makeFixed() {
         image(PixelFormat::RGBA8, 8, 9, device::copyPlace(unsigned(Copy::Sharp)));
     gFixed.copies[unsigned(Copy::Depth)] =
         image(PixelFormat::RGBA8, 8, 9, device::copyPlace(unsigned(Copy::Depth)), false);
+    gFixed.plane = image(PixelFormat::RGBA8, 8, 9, device::copyPlace(unsigned(Copy::Sharp)), false);
+    gFixed.layer = image(PixelFormat::RGBA8, 7, 7, device::copyPlace(unsigned(Copy::Soft)), false);
     gFixed.silhouettes = image(PixelFormat::RGBA4, 8, 9, device::silhouettePlace());
     gFixed.mist = image(PixelFormat::RGBA8, device::kMistX, device::kMistY, device::mistPlace());
     gFixed.color = image(PixelFormat::RGBA8, 8, 9, device::colorPlace());
@@ -292,12 +294,18 @@ void work(void*) {
             u32* memory = gListMemory + picture % kLists * kListWords;
             Words words(memory, memory + kListWords);
             const u64 start = svcGetSystemTick();
-            const bool slowly = gCostPictures && !r.offscreen;
+            const bool slowly = gCostPictures && !r.offscreen && !r.plane;
             if (slowly) {
                 painter.notes = gNotes =
                     static_cast<const Entry**>(std::calloc(Painter::kNotes, sizeof(Entry*)));
             }
             gCount = painter.paint(r, part + 1 < r.pictures, !part, words);
+            if (r.plane && gCount.parts) {
+                auto& p = gCount.part[0];
+                p.plane = r.plane;
+                p.firstRow = r.firstRow;
+                p.rows = r.rows;
+            }
             if (u32* audit = gAuditMemory.load()) {
                 for (unsigned i = 0; i < gCount.parts; ++i) {
                     auto& p = gCount.part[i];
@@ -1212,12 +1220,50 @@ void emptyPicture() {
 void emptyPicture(const std::uint8_t (&rgba)[4]) {
     clearEntry(u32(rgba[0]) << 24 | u32(rgba[1]) << 16 | u32(rgba[2]) << 8 | rgba[3]);
 }
-static void silhouetteEntry(unsigned number) {
+static bool silhouetteEntry(unsigned number) {
     ++gEyes;
     if (auto* e = record().add<SilhouetteEntry>(Kind::Silhouette)) {
         e->number = std::uint8_t(number);
+        return true;
     }
+    return false;
 }
+
+std::uint32_t* planeRows(unsigned firstRow, unsigned rows) {
+    if (!gInStep || record().pictures != 1 || record().plane || !rows ||
+        ((firstRow | rows) & 7) || firstRow >= 512 || rows > 512 - firstRow) {
+        return nullptr;
+    }
+    auto* p = static_cast<u8*>(vertexBytes(rows * 1024 + native::kGpuAlign - 32));
+    if (!p) {
+        return nullptr;
+    }
+    p += -reinterpret_cast<std::uintptr_t>(p) & (native::kGpuAlign - 1);
+    record().plane = p;
+    record().firstRow = firstRow;
+    record().rows = rows;
+    return reinterpret_cast<std::uint32_t*>(p);
+}
+
+const native::Image* planeImage() {
+    return gFixed.plane;
+}
+
+bool beginLayer() {
+    if (!gInStep || record().pictures != 1 || !gFixed.layer) {
+        return false;
+    }
+    if (!silhouetteEntry(kLayerCell)) {
+        return false;
+    }
+    flat(kUpright);
+    return true;
+}
+
+const native::Image* layerImage() {
+    return gFixed.layer;
+}
+
 void silhouette(unsigned number) {
     if (number >= kSilhouettes) {
         return;

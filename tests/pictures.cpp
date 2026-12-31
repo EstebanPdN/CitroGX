@@ -729,6 +729,95 @@ bool emptyPictureRemovesDepthAndMarks() {
     return true;
 }
 
+bool planeUpdatesOnlyRequestedRows() {
+    CHECK(!gx::planeRows(0, 8));
+    for (unsigned pictures : {0u, 2u}) {
+        bool rejected = false;
+        host::draw([&] { rejected = !gx::planeRows(0, 8); }, pictures);
+        CHECK(rejected);
+    }
+    static constexpr auto sample = look({{keep(Image0), keep(Image0)}});
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        bool recorded = false;
+        const auto p = host::draw([&] {
+            if (gx::planeRows(0, 0) || gx::planeRows(1, 8) || gx::planeRows(0, 7) ||
+                gx::planeRows(504, 16) || gx::planeRows(512, 8) || gx::planeRows(8, ~7u)) {
+                return;
+            }
+            auto* rows = pass ? gx::planeRows(8, 8) : gx::planeRows(0, 16);
+            if (!rows || gx::planeRows(16, 8) || !gx::planeImage()) {
+                return;
+            }
+            for (unsigned y = 8 * pass; y < 16; ++y) {
+                for (unsigned x = 0; x < 256; ++x) {
+                    rows[(y - 8 * pass) * 256 + x] =
+                        (x << 24) | (y << 16) | ((pass ? 135u : 78u) << 8) | (255 - x);
+                }
+            }
+            pixelView();
+            auto read = surface(sample, pixels(Opaque, Opaque, NoDepth));
+            read.image[0] = gx::planeImage();
+            rectangle(read, 0, 0, 256, 16, .5f, {}, 0, 1, 1, 1.f - 16.f / 512);
+            recorded = true;
+        });
+        CHECK(recorded && p && !gx::numbers().lost);
+        const auto image = screen();
+        CHECK(image);
+        for (unsigned y = 0; y < 16; ++y) {
+            const auto blue = std::uint8_t(pass && y >= 8 ? 135 : 78);
+            for (unsigned x = 0; x < 256; ++x) {
+                const Rgba expected{std::uint8_t(x), std::uint8_t(y), blue, std::uint8_t(255 - x)};
+                CHECK(at(image, x, y) == expected);
+            }
+        }
+    }
+    return true;
+}
+
+bool layerKeepsOrientationAndEightBitChannels() {
+    CHECK(!gx::beginLayer());
+    static constexpr auto sample = look({{keep(Image0), keep(Image0)}});
+    const auto write = surface(kFlat, pixels(Opaque, Opaque, NoDepth));
+    const Rgba corners[]{{181, 27, 53, 109}, {3, 201, 62, 11}, {7, 41, 205, 153}, {99, 6, 91, 222}};
+    const Rgba mark{244, 203, 1, 157};
+    bool recorded = false;
+    const auto p = host::draw([&] {
+        pixelView();
+        if (!gx::beginLayer()) {
+            return;
+        }
+        constexpr float projection[4][4]{{2 / 128.f, 0, 0, -1}, {0, -2 / 128.f, 0, 1},
+                                         {0, 0, -1, 0}, {0, 0, 0, 1}};
+        gx::flat(projection);
+        for (unsigned i = 0; i < 4; ++i) {
+            rectangle(write, float((i & 1) * 64), float((i >> 1) * 64), 64, 64, .5f, corners[i]);
+        }
+        rectangle(write, 37, 41, 1, 1, .5f, mark);
+        gx::picture();
+        pixelView();
+        auto read = surface(sample, pixels(Opaque, Opaque, NoDepth));
+        read.image[0] = gx::layerImage();
+        recorded = read.image[0] != nullptr;
+        rectangle(read, 264, 8, 128, 128, .5f, {}, 0, 1, 1, 0);
+        rectangle(read, 4, 8, 256, 224, .5f, {}, 0, 1, 1, .125f);
+    });
+    CHECK(recorded && p && !gx::numbers().lost);
+    const auto image = screen(); // Read RGBA before the LCD drops alpha.
+    CHECK(image);
+    for (unsigned y = 0; y < 128; ++y) {
+        for (unsigned x = 0; x < 128; ++x) {
+            const auto& expected = x == 37 && y == 41 ? mark : corners[(y / 64) * 2 + x / 64];
+            CHECK(at(image, 264 + x, 8 + y) == expected);
+            if (y < 112) {
+                for (unsigned i = 0; i < 4; ++i) {
+                    CHECK(at(image, 4 + 2 * x + (i & 1), 8 + 2 * y + (i >> 1)) == expected);
+                }
+            }
+        }
+    }
+    return true;
+}
+
 bool silhouettesKeepTheAlphaOfAnOpaqueDraw() {
     static constexpr auto shade = look({{keep(Fixed), keep(Image0)}});
     const gx::Surface solid = surface(kFlat, pixels(Opaque, NoDepth));
@@ -989,6 +1078,8 @@ int main() {
     RUN(copiesHoldTheSameBytes);
     RUN(clearCoversTheWholeTarget);
     RUN(emptyPictureRemovesDepthAndMarks);
+    RUN(layerKeepsOrientationAndEightBitChannels);
+    RUN(planeUpdatesOnlyRequestedRows);
     RUN(silhouettesKeepTheAlphaOfAnOpaqueDraw);
     RUN(newObjectsHaveTheirDefaultValues);
     RUN(postKeepsTheWindow);

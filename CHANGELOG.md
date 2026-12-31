@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Draw into a 128 × 128 RGBA8 layer, then reuse the result at integer scales.
+- Update a range of rows in a 256 × 512 interface texture with the GPU transfer unit.
 - Clamp a backwards clock sample to zero when checking GPU timeouts across cores.
 - Add the optional `CITROGX_SHORT_QUEUE` build setting. Two command lists save 1,280 KiB of linear memory.
 - Submit a single offscreen picture with `endOffscreenStep()` to read a menu without displaying it.
