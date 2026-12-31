@@ -8,7 +8,7 @@
 
 Bit 0 is the lowest bit. A number with a decimal part is a float24 if the table does not give a different format. [Chapter 3](03-command-lists.md) shows how a list writes a register, and [Chapter 4](04-vertices.md) gives the number formats.
 
-The last column has five values. *Frame* is one time for each picture. *Target* is each change of target. *List* is the end of each list. *Draw* is a draw that changes the value. A line (—) shows that version 1.0 does not write the register.
+The last column has five values. *Frame* is one time for each picture. *Target* is each change of target. *List* is the end of each list. *Draw* is a draw that changes the value. A line (—) shows that the scene renderer does not write the register.
 
 An asterisk (\*) marks five registers that have no name in libctru. Their names and functions come from the wiki 3dbrew, and this project did no test of them. [Figure A.1](img/register-cells.svg) puts all 768 registers on one map.
 
@@ -142,7 +142,7 @@ These registers apply to the pixels after the last stage. [Chapter 8](08-tests.m
 | 0x100 | `COLOR_OPERATION` | Bits 0-1: 0 color, 1 gas, 3 shadow. Bit 8: 1 blend, 0 logic operation. The engine also writes 0xE4 to bits 16-23, as citro3d does. | Draw |
 | 0x101 | `BLEND_FUNC` | Bits 0-2 and 8-10: equation for color and alpha. Bits 16-19, 20-23: factors of the new and the old color. Bits 24-27, 28-31: factors of alpha. | Draw |
 | 0x102 | `LOGIC_OP` | Bits 0-3: one of 16 operations | Draw |
-| 0x103 | `BLEND_COLOR` | The constant color of the blend factors | Frame |
+| 0x103 | `BLEND_COLOR` | The constant color of the blend factors | Draw |
 | 0x104 | `FRAGOP_ALPHA_TEST` | Bit 0: on. Bits 4-6: function. Bits 8-15: the value for the compare. | Draw |
 | 0x105 | `STENCIL_TEST` | Bit 0: on. Bits 4-6: function. Bits 8-15: write mask. Bits 16-23: reference. Bits 24-31: read mask. | Draw |
 | 0x106 | `STENCIL_OP` | Bits 0-2: stencil test fails. Bits 4-6: depth test fails. Bits 8-10: the two pass. | Draw |
