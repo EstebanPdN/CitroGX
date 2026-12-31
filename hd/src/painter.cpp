@@ -3895,7 +3895,8 @@ void Painter::walk(const Record& record) {
     }
 #endif
     Words& out = *w_;
-    count_ = Count{}, otherCount_ = Count{};
+    count_ = {};
+    otherCount_ = count_;
     veils_ = record.veil, veiled_ = false;
     listStart_ = out.at();
     otherStart_ = other_ ? other_->at() : nullptr;
