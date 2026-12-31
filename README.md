@@ -21,7 +21,11 @@
   <a href="https://www.patreon.com/c/EstebanPdN"><img src="docs/images/patreon.svg" width="216" height="46" alt="Support EstebanPdN on Patreon"></a>
 </p>
 
-Ports can [compile Lua 5.0 control flow to C++](docs/lua50-aot.md) and [reuse a single quad index table](docs/book/03-command-lists.md#resident-draws-and-indexed-quads). Both features are optional.
+Source ports can opt into each of these features separately.
+
+- [Migrate 85 GX entry points](docs/gx.md) using typed state, [geometry blocks](docs/gx-geometry.md), [material and raster banks](docs/gx-state.md) and a renderer supplied by the port. The inventory lists the backend requirements and limits for each call.
+- [Compile Lua 5.0 control flow to C++](docs/lua50-aot.md) at build time. The generator covers all 35 instructions. The application supplies the value semantics and can use [native event callbacks](docs/lua50-host.md) for fixed bindings.
+- [Share a quad index table](docs/book/03-command-lists.md#resident-draws-and-indexed-quads) across glyphs and sprites.
 
 CitroGX records draw calls for each game step. A second thread builds the command lists. Use it for a source port of a GameCube or Wii game, or for a new 3DS program.
 

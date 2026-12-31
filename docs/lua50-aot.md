@@ -8,6 +8,11 @@ A port supplies a trusted parser, its constant pools and its runtime operations.
 CitroGX supplies the code generator. No Lua library, game data or console SDK is
 required to generate the example.
 
+See the [operation reference](#operation-reference) for all 35 instruction IDs.
+For native events, the [host adapter guide](lua50-host.md) maps common C API
+calls to bounded helpers or application responsibilities. A port that requires
+native execution only must reject unbound chunks before entering a VM.
+
 ## Generate the example
 
 Run this command from the repository root.

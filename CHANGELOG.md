@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Compile supported [Lua 5.0 functions](docs/lua50-aot.md) to C++ with a port-supplied adapter. Includes an optional source exporter and a CMake helper.
+- Add a [GX source adapter](docs/gx.md) with a per-call migration table, bounded geometry blocks, image conversion, transform helpers and precomputed PICA200 material and raster banks.
+- Compile all 35 [Lua 5.0 instructions](docs/lua50-aot.md) to C++ control flow and port-supplied operations, including captured variables and generic iterators. Add [fixed-capacity callbacks and references](docs/lua50-host.md), an optional source exporter and CMake support for multiple banks.
 - Bind stream zero together with the indexed draw and share [quad indices](docs/book/03-command-lists.md#resident-draws-and-indexed-quads) across batches.
 - Close a complete render list or its borrowed tail with `Words::finishDraws()`. The final packet accounts for the length of the prefix.
 
