@@ -125,6 +125,14 @@ ramp.lookup(a, b, table, &error);
 
 The first 128 floats give the fraction of surface color at each interval's start. The other 128 give its change across the interval. The optional `error` measures the largest difference at a sample. Omit it to skip that calculation. Keep the table until the projection, offset, shift or densities change.
 
+### Keep the draw order on two screens
+
+A port can record both eyes and a lower screen in one queue. Before a clear or a transfer, close the list that draws the previous target. When you have the entire list, call `out.finishDraws()`. When the writer starts in the middle of a list, pass the length of the existing prefix in 32-bit words. The call writes eight or ten words. It flushes the color and depth caches, invalidates the framebuffer cache, clears early depth and aligns the end of the list. It returns false on a short buffer or an odd prefix. Do not call `finish()` again.
+
+When two HUD layers contain the same sprites with binary opacity, draw the sprites once over transparent black. Sample that texture over the backdrop with premultiplied blending, draw the scene, then sample the sprite texture for the foreground. Reuse the surface until a sprite or its atlas changes.
+
+The map may require a different order. Suppose a translucent background blends with a lower background, but must cover a sprite between them. Clear depth to zero. Draw visible sprite pixels with a depth of one half. Discard transparent pixels before writing depth. Draw the upper background twice at the same depth, with depth writes off. Use a greater-than test for the blended pass and an equality test for the opaque pass. This keeps a cloud that crosses the sprite from blending with it.
+
 ## State stays
 
 A register keeps its value until a command changes it. If a second draw has the same material, its list has only the vertices, the matrix and the draw command. The engine remembers what it wrote. It writes a value only if the value changed. This table gives the size of common changes.

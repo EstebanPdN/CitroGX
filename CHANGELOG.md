@@ -4,6 +4,7 @@
 
 - Compile supported [Lua 5.0 functions](docs/lua50-aot.md) to C++ with a port-supplied adapter. Includes an optional source exporter and a CMake helper.
 - Bind stream zero together with the indexed draw and share [quad indices](docs/book/03-command-lists.md#resident-draws-and-indexed-quads) across batches.
+- Close a complete render list or its borrowed tail with `Words::finishDraws()`. The final packet accounts for the length of the prefix.
 
 - The compiler prepares [draw packets](include/citrogx/packets.hpp), register masks, texture combiners and brightness levels. Indexed and array draws fill only two words after copying the selected packet.
 - Reject a nonfinite movement component before ARM fixed-point conversion. Run the contract tests on 3DS with `CITROGX_3DS_CONTRACTS`.
