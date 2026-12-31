@@ -117,7 +117,7 @@ Ten instructions calculate one light. Constants of type bool skip them if a surf
 
 The first line makes the vector to the light. The next line gives the square of its length. `rsq` gives 1/*d*, and `rcp` gives 1/(1 + fall · *d*²). Their product makes the length 1 and decreases the light in one operation. The last three lines find the angle, remove negative light and add the color.
 
-For a sun, use a position that is far away and a fall of 0. All vertices then have almost the same direction. For a room with ten lamps, find the two strongest lamps for each object on the processor.
+For a sun, use a position that is far away and a fall of 0. All vertices then have almost the same direction. The function `normals::directionalLight()` makes such a light from a direction. If a model has only painted colors, `normals::generate()` calculates its normals. See [Generate normals for painted meshes](../normals.md). For a room with ten lamps, find the two strongest lamps for each object on the processor.
 
 ## The other method: light in each pixel
 

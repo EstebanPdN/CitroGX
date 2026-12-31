@@ -128,7 +128,7 @@ The examples generate all shapes and textures. You need no game files.
 
 | 3DS pixel checks | What to look for |
 | --- | --- |
-| [Canvas](examples/canvas/main.cpp) | UVs, clip edges, depth, stencil, channel conversion and blending |
+| [Canvas](examples/canvas/main.cpp) | UVs, clip edges, depth, stencil, channel conversion, blending and uploads below 64 × 64 pixels |
 | [GBA native](examples/gba/main.cpp) | Reversed tiles, a transparent window mask, sprite overlap and alternating blend targets |
 
 <table>

@@ -72,7 +72,7 @@ The worker writes the vertices back from the processor cache before it submits a
 
 ## The entries of a record
 
-An entry has a type, the address of the next entry, and its own data. The largest entry has 40 bytes. An entry for a mesh does not hold the mesh. It holds the addresses of the surface, the pose and the model. This table gives all types.
+An entry has a type, the address of the next entry, and its own data. The largest entry has 48 bytes. An entry for a mesh does not hold the mesh. It holds the addresses of the surface, the pose and the model. This table gives all types.
 
 | Entry | Function | Bytes | What the worker does |
 |---|---|---:|---|
@@ -88,8 +88,10 @@ An entry has a type, the address of the next entry, and its own data. The larges
 | Copy | `copyPicture()` | 32 | Copies the color or the depth into a texture. |
 | Read | `readPicture()`, `readMarks()`, `keepPicture()` | 16 | Ends the list and adds a copy to main memory. |
 | Post | `post()` | 40 | Adds bloom and corner shade. |
+| Top, bottom | `selectScreen()` | 8 | Changes the target to one of the two screens of `startDual()`. |
+| N64 | `n64::draw()` | 48 | Draws a converted list of a Nintendo 64 game, or vertices of the game. |
 
-*Table 11.2. The twelve types of entry, with their size on the console.*
+*Table 11.2. The fifteen types of entry, with their size on the console. The function `lowerScreen()` starts a second row of entries in the same record.*
 
 The order of the entries is the order of the draws. The engine does not sort them. The game must draw far transparent surfaces before near ones, as it did on its first console.
 
@@ -124,14 +126,21 @@ The engine has one folder for its public files and one for its own files. The ne
 | `src/post.cpp` | The passes of the effects. |
 | `src/device.cpp` | The queue, the interrupts and the LCD. See Chapter 17. |
 | `src/video.cpp` | The texture cache in VRAM. See Chapter 19. |
-| `src/shaders/` | The two vertex programs. |
+| `src/shaders/` | The vertex programs. |
 | `host/` | The software PICA200 for tests on a computer. See Chapter 20. |
+| `include/citrogx/commands.hpp`, `packets.hpp`, `draw.hpp`, `quads.hpp` | Command lists for a game with its own queue. See Chapter 3. |
+| `include/citrogx/canvas.h`, `raster.h` | Two different frame loops for games with tiles and sprites. See Chapter 3. |
+| `include/citrogx/n64.hpp`, `src/n64.cpp` | Draws of converted Nintendo 64 models. See Chapter 15. |
+| `include/citrogx/normals.hpp`, `shadow_cascade.hpp`, `seams.hpp`, `thin_band.hpp` | Calculations on the processor for light, shadows and thin shapes. |
+| `include/citrogx/gba/`, `ds/`, `snes/`, `gx/`, `doom/` | Parts for ports from other consoles. A game that does not use them does not link them. |
+| `hd/` | A second renderer with maps of the sun, `CitroGX::HD`. See Chapter 35. |
+| `tools/` | Converters that run only on a computer. |
 
-*Table 11.3. The files of the engine. The library has approximately 7,500 lines.*
+*Table 11.3. The files of the engine. The files in `src` and `include/citrogx`, without the folders for other consoles, have approximately 12,000 lines.*
 
 ## Limits
 
-This table gives the limits of version 1.0 and what occurs past each one.
+This table gives the limits of the engine and what occurs past each one.
 
 | Limit | Value | Past the limit |
 |---|---|---|
@@ -147,7 +156,7 @@ This table gives the limits of version 1.0 and what occurs past each one.
 
 *Table 11.4. The limits. The function `numbers()` gives the value of `lost`.*
 
-The records and the lists use 7,221 KiB of linear memory. The targets and the texture cache use all the VRAM, as [Chapter 2](02-memory.md) shows. Thus a game must not allocate VRAM after `start()`.
+The records and the lists use 7,221 KiB of linear memory, or 5,941 KiB with the short queue of [Chapter 2](02-memory.md#short-command-queue). The targets and the texture cache use all the VRAM, as [Chapter 2](02-memory.md) shows. Thus a game must not allocate VRAM after `start()`.
 
 <!-- navigation -->
 

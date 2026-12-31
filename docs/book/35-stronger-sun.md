@@ -4,6 +4,8 @@
 
 **The Wind Waker port has a second look for the New Nintendo 3DS: the HD mode. The models and the images stay the same. The light, the shadows and the effects change.**
 
+The renderer of this mode is an optional part of the engine, with the name `CitroGX::HD`. [Choose a renderer](../techniques.md#select-the-wind-waker-renderer) shows how to start it. This chapter explains what it does.
+
 [Figure 35.1](img/ww-pier-usual.jpg) compares the two looks on the console.
 
 | Pier | Harbor | Stairs |

@@ -146,7 +146,7 @@ Some targets must keep their size. A bloom target with 16 samples for each texel
 
 ## A test for each change
 
-The same program tests the engine after each change. The file `tests/pictures.cpp` has 33 tests. Each one draws a small scene and compares pixels with a calculated result. Some tests examine one unit of the chip: a product, a filter weight, a texture format or a texture level. Other tests examine one part of the engine: the marks, the fog, the middle picture, the copies or the bloom.
+The same program tests the engine after each change. The file `tests/pictures.cpp` has 36 tests. Each one draws a small scene and compares pixels with a calculated result. Some tests examine one unit of the chip: a product, a filter weight, a texture format or a texture level. Other tests examine one part of the engine: the marks, the fog, the middle picture, the copies or the bloom.
 
 ```sh
 cmake -S . -B build/tests -DCITROGX_HOST_TESTS=ON

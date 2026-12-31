@@ -148,7 +148,7 @@ The wait has a limit of 250 ms. It does not use an event, because the system can
 
 ## Memory for lists
 
-The engine has four lists of 640 KiB. The worker writes one of them, and the GPU can read the others. Before the worker uses a list again, it waits for the last job of its picture. The game does the same for its own memory with `waitDrawn()`.
+The engine has four lists of 640 KiB, or two with the short queue of [Chapter 2](02-memory.md#short-command-queue). The worker writes one of them, and the GPU can read the others. Before the worker uses a list again, it waits for the last job of its picture. The game does the same for its own memory with `waitDrawn()`.
 
 This is the rule for all data in this engine: **memory is free when the last job that reads it is complete.** Not when the function returns, and not when the picture is on the screen.
 

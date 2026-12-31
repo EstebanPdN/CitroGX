@@ -2,7 +2,7 @@
 
 ![Two chequered planes, one above the other. One cell of each plane is red](img/open-f.svg)
 
-**This appendix gives the source of the numbers, the error of the software PICA200 in twelve frames, and the tests of version 1.0.**
+**This appendix gives the source of the numbers, the error of the software PICA200 in twelve frames, and the tests of the engine.**
 
 ## The source of a number
 
@@ -98,21 +98,24 @@ The test mode measures each draw. For this purpose it sends almost each draw as 
 
 The times of single draws in this book come from the last column. Use them to compare two draws, and not to calculate the time of a game.
 
-## The tests of version 1.0
+## The tests of the engine
 
-The repository has three groups of automatic tests. The tests make their data, and they use no file of a game. This table gives the groups.
+The repository has 62 automatic test programs. The tests make their data, and they use no file of a game. This table gives the groups.
 
-| Group | Tests | What it checks | Where it runs |
+| Group | Programs | What it checks | Where it runs |
 |---|---:|---|---|
-| Formats | 21 | The memory of a step, the matrices, the texture formats and the words of the registers | On a computer |
-| Vertex programs | 13 | The paths through the two programs, and programs with a fault | On a computer |
-| Pictures | 33 | The rules of the chip, the draws of the engine, bloom and occlusion | In the software PICA200 |
+| Formats and words | 2 | The memory of a step, the matrices, the texture formats and the words of the registers | On a computer, and the first one also on a 3DS |
+| Vertex programs | 1 | The paths through the programs, and programs with a fault | On a computer |
+| Pictures | 5 | The rules of the chip, the draws of the engine, the two screens, the layers and the Nintendo 64 draws | In the software PICA200 |
+| Light and shape | 4 | Normals, bounds of shadows, open edges and thin bands | On a computer |
+| `CitroGX::HD` | 32 | The maps, the lamps, the visibility and the command lists | On a computer |
+| Parts for other consoles | 18 | The arithmetic, the tiles, the sound, the scripts and the converters | On a computer, and some also on a 3DS |
 
-*Table F.4. All 67 tests passed in version 1.0.*
+*Table F.4. All 62 programs passed in version 1.1. The program for pictures has 36 tests, and the program for formats has 54.*
 
-We also ran the four examples on a computer and checked how they handle incorrect inputs. We built the library and the examples for the 3DS without compiler warnings. In Azahar we checked the controls and used START to exit each example.
+The same programs also run with a check of each memory access. Five examples run on a computer, and 21 programs run in Azahar. The page [CitroGX 1.1 validation](../validation.md) gives the result of each one.
 
-These tests have a limit. The examples of version 1.0 did not run on a console. The two ports have their own copies of the renderer, and they ran on a New Nintendo 3DS.
+These tests have a limit. The examples did not run on a console. The ports have their own copies of the renderer, and those copies ran on a New Nintendo 3DS.
 
 ## Before you publish a game
 

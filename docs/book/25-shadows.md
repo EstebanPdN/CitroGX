@@ -173,7 +173,7 @@ The PICA200 has a unit for this. A draw can write 24 bits of distance into a map
 | **The result of the comparison** | **The light with shadows** |
 | ![A white picture. The parts without sun are black](img/cg-sun-light.jpg) | ![The keeper in the sun. The hat and the hand have shadows on the body](img/cg-sun-with.jpg) |
 
-*Figure 25.10. A program calculated these pictures with the rule of the unit. Version 1.0 of the engine and the software PICA200 do not have this unit.*
+*Figure 25.10. A program calculated these pictures with the rule of the unit. The renderer of this chapter and the software PICA200 do not use this unit. The optional `CitroGX::HD` renderer does.*
 
 A direct comparison is not possible. The map has one distance for each texel, and a surface has many distances in the same area. Thus the port moves the point before the comparison:
 
@@ -215,6 +215,8 @@ This table gives a rule for each type of object.
 | Map with distances | All objects | All surfaces and the object itself | The world again, one texture unit and one stage |
 
 *Table 25.4. Four methods. A game can use all of them in one picture.*
+
+For two maps with different resolutions, [Keep directional shadows stable](../shadows.md) gives the bounds of the casters and the mix between the maps. [Choose a renderer](../techniques.md#select-a-shadow-technique) compares these methods with the maps of `CitroGX::HD`.
 
 ## Faults
 
