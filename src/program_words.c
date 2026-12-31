@@ -4,8 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-unsigned citrogxProgramWords(const void* file, unsigned size, unsigned number, u32* out, unsigned room,
-                             u32* entry) {
+unsigned citrogxProgramWords(const void* file, unsigned size, unsigned number, int paths, u32* out,
+                             unsigned room, u32* entry) {
     if (!file || size < 8 || !out || !room || !entry || memcmp(file, "DVLB", 4)) {
         return 0;
     }
@@ -21,8 +21,10 @@ unsigned citrogxProgramWords(const void* file, unsigned size, unsigned number, u
     }
     u32 used = 0;
     u32* original = all->DVLP.codeData;
-    if (!all->DVLE || number >= all->numDVLE || !original || all->DVLP.codeSize != originalWords ||
-        memcmp(original, vertexCode, originalWords * sizeof(u32))) {
+    const u32 originalSize = all->DVLP.codeSize;
+    if (!all->DVLE || number >= all->numDVLE || !original ||
+        (paths && (originalSize != originalWords ||
+                   memcmp(original, vertexCode, originalWords * sizeof(u32))))) {
         goto done;
     }
 
@@ -34,8 +36,10 @@ unsigned citrogxProgramWords(const void* file, unsigned size, unsigned number, u
     }
 
     /* All entries use the same code and operand descriptors. */
-    all->DVLP.codeData = vertexCode;
-    all->DVLP.codeSize = sizeof vertexCode / sizeof *vertexCode;
+    if (paths) {
+        all->DVLP.codeData = vertexCode;
+        all->DVLP.codeSize = sizeof vertexCode / sizeof *vertexCode;
+    }
     shaderProgram_s program;
     if (R_FAILED(shaderProgramInit(&program))) {
         goto restore;
@@ -64,7 +68,7 @@ release:
     shaderProgramFree(&program);
 restore:
     all->DVLP.codeData = original;
-    all->DVLP.codeSize = originalWords;
+    all->DVLP.codeSize = originalSize;
     if (buffer != out) {
         free(buffer);
     }

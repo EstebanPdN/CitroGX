@@ -16,7 +16,8 @@ constexpr unsigned kScreenWidth = 400, kBottomWidth = 320, kScreenHeight = 240;
 // Open GSP before start(). Stop the builder before stop().
 // A GPU stall prevents restart. The LCD retains its last buffer between runs.
 // Set post to reserve the glow targets. Startup succeeds without them.
-bool start(void (*report)(const char* line), bool post, bool dual = false);
+// Without effects there is no memory for the silhouettes and for the sharp and depth copies.
+bool start(void (*report)(const char* line), bool post, bool dual = false, bool effects = true);
 void stop();
 
 // The rotated depth buffer stores 8 x 8 tiles. Each screen column has 256 words.
@@ -55,8 +56,15 @@ constexpr unsigned kCopies = 3;
 const Target& copyTarget(unsigned n);
 void* copyPlace(unsigned n);
 
-// The job after a list: none, or a copy of a screen buffer to memory of the program.
-enum class After : u8 { Nothing, Read, ReadDepth, Keep };
+// The lower screen has its own two buffers in linear memory. The painter draws its picture at the left of
+// the screen buffer.
+constexpr unsigned kLowerWidth = 320;
+bool lowerBuffers();                // Allocate them at the first use.
+const std::uint16_t* lowerPixels(); // The buffer of the last picture, as the LCD reads it. Can be null.
+
+// The job after a list: none, a copy of a screen buffer to memory of the program, or a copy to the
+// lower LCD.
+enum class After : u8 { Nothing, Read, ReadDepth, Keep, Lower };
 
 // Keep each list and its source data valid until the GPU completes the frame's last list.
 struct Part {
@@ -76,7 +84,7 @@ struct Load {
 constexpr unsigned kMostLoads = 12;
 void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part* parts, unsigned count,
             unsigned firstQuestion = 0, unsigned questions = 0, float buildMs = 0,
-            bool intermediate = false);
+            bool intermediate = false, bool shows = true); // shows: the upper LCD gets the picture.
 
 // Run each draw separately. Subtract the empty list time from each result.
 bool submitSlowly(unsigned picture, const Load* loads, unsigned loadCount, const Part* parts,

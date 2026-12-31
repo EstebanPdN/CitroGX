@@ -98,6 +98,10 @@ The PICA200 has no programmable pixel shaders. The book shows how to make each e
 
 Build [Night train](examples/snes/main.cpp) from source. It generates the scene locally and compares **96,000 LCD pixels per eye** with an integer reference in Azahar. It needs no cartridge or external artwork.
 
+## Native Nintendo 64 meshes
+
+The optional [Fast3D converter and example](tools/n64/README.md) prepare indexed meshes and materials on a computer. The 3DS draws the result with a dedicated PICA200 vertex program. Ports can also submit dynamic vertices and update the lower LCD. See the [Fast3D equivalence table](tools/n64/EQUIVALENCES.md) and [n64.hpp](include/citrogx/n64.hpp) for the native API.
+
 ## Examples
 
 The examples generate all shapes and textures. You need no game files.

@@ -165,7 +165,8 @@ bool stopped(); // True after the device detects a GPU stall.
 // Request zero to two pictures. Zero skips drawing. A pair starts with an intermediate picture.
 // Wait for step storage. If stopped() is true, do not record or submit.
 void beginStep(unsigned pictures = 2);
-void endStep(); // Submit the current step to the worker.
+void endStep();  // Submit the current step to the worker.
+void dropStep(); // End the current step without a picture. The LCDs keep theirs.
 void finish();  // Wait for submitted lists to finish or stall. Check stopped() before reuse.
 
 // Register immutable linear memory for VRAM caching after the CPU cache flush.
@@ -297,6 +298,21 @@ void keepPicture(void* pixels);
 // Draw a full-screen color, far depth and zero marks. Reset the view, viewport and scissor.
 void emptyPicture();
 void emptyPicture(const std::uint8_t (&rgba)[4]);
+
+// Use this RGB565 path with start() or n64::start(). With startDual(), lowerScreen() returns
+// false and keepUpper() has no effect. Use selectScreen() for paired output.
+// Draw to the lower screen. The calls until upperScreen() draw to its 320 x 240 pixels, from the top
+// left. Set the camera of each screen after you select it. Do not make copies, readbacks or depth
+// queries on the lower screen. The renderer draws it with the last picture of the step. In a step without
+// lowerScreen(), the LCD keeps its picture. Use it once in a step, and at most in every second refresh.
+// Return false if there is no memory for its buffers. The upper screen then stays selected.
+bool lowerScreen(std::uint32_t rgba = 0x000000FF);
+void upperScreen();
+// Call this in a step that changes only the lower screen. The upper LCD keeps its picture. The renderer
+// ignores the draws to the upper screen.
+void keepUpper();
+// The last complete picture: 320 columns of 240 RGB565 pixels each, from bottom to top. Can be null.
+const std::uint16_t* lowerPicture();
 
 // Select and clear a 128 x 128 cell by index. Draw without depth in cell coordinates.
 // Both pictures share the cells. Call picture() to restore the viewport and scissor.

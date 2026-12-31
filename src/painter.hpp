@@ -79,6 +79,7 @@ private:
 
     // Lists, targets and the camera. See painter.cpp.
     void start(u32 rgba);
+    void entries(const Entry* first);
     void endList(device::After after, const ReadEntry* read = nullptr);
     void target(const device::Target& t);
     void drawTo(const device::Target& t);
@@ -130,6 +131,14 @@ private:
     void vertices(u32 at, u32 flags, unsigned stride); // Use a physical address.
     void constants(u32 slots);
     void motion(float part);
+
+    // Native N64 models. See n64.cpp.
+    void n64(const N64Entry& e);
+    void n64Material(const n64::Bank& bank, const N64Material& m, const N64State& s,
+                     const native::Image* own);
+    void n64Image(const N64Material& m, const native::Image* t);
+    void n64Vertices(u32 at, bool lit);
+    void depthBias(float bias);
     Matrix inWorld(const Pose& pose, unsigned number) const;
     const Matrix* inFront(const Pose& pose, unsigned number, Matrix& spare, bool& uneven);
     void planesOf(const Matrix& pose, Planes& planes) const;
@@ -163,6 +172,7 @@ private:
     Matrix view_{};            // World to view space.
     Matrix back_{};            // View to world space.
     Matrix half_{};            // Current view to interpolated view.
+    float viewSize_{1};        // One divided by the scale of the view.
     bool moving_{};
     float vertexPart_{};        // Scale for vertex displacement.
     float window_[4]{};         // Left, top, width, height
@@ -207,6 +217,17 @@ private:
     u32 alphaTest_{}, operation_{}, blend_{}, logic_{}, depth_{}, cull_{}, marks_{}, markOperation_{};
     u32 access_{};
     float motion_{};
+    float bias_{};
+
+    // The N64 stage writes complete combiners. The other surfaces then send all their stages again.
+    const n64::Bank* n64Bank_{};
+    const N64Material* n64Material_{};
+    const N64State* n64State_{};
+    const native::Image* n64Own_{};
+    const N64Combiner* combiner_{};
+    u32 constants_[6]{};
+    unsigned constantMask_{};
+    u32 n64Place_{};
 };
 
 } // namespace citrogx

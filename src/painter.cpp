@@ -67,6 +67,9 @@ void Painter::start(u32 rgba) {
         std::fill(std::begin(u), std::end(u), kUnknown);
     }
     units_ = bools_ = buffer_ = format_ = entry_ = kUnknown;
+    combiner_ = nullptr;
+    n64Material_ = nullptr;
+    bias_ = 0;
     motion_ = 1; // Force the initial upload.
     motion(0);
     empty(rgba);
@@ -162,6 +165,7 @@ void Painter::empty(u32 rgba) {
     // Keep the quad inside the clip volume, and let the depth map write 0.
     static constexpr u32 far[2]{};
     w_->run(reg::DepthMapScale, far, 2);
+    bias_ = 0; // The fill must not send a depth map.
     fill(s);
     w_->run(reg::DepthMapScale, kDepthMap, 2);
 }
@@ -276,6 +280,10 @@ void Painter::eye(const Eye& e) {
         }
         p = between;
     }
+    const float (&right)[4] = view_.m[0];
+    const float size = right[0] * right[0] + right[1] * right[1] + right[2] * right[2];
+    viewSize_ = size > 0 ? 1 / std::sqrt(size) : 1;
+    n64Material_ = nullptr; // Its light can depend on the view.
     std::memcpy(projection_, p, sizeof projection_);
     sendProjection();
     ++stamp_; // Invalidate the pose cache.
@@ -411,7 +419,7 @@ Painter::Cover Painter::cover(float x, float y, float width, float height) {
 // Draw the copy in this list. A texel of the small copy is the mean of four pixels.
 void Painter::copy(const CopyEntry& c) {
     const unsigned n = unsigned(c.copy);
-    if (n >= device::kCopies) {
+    if (n >= device::kCopies || !device::copyTarget(n).color) {
         return;
     }
     if (!c.looked) {
@@ -478,22 +486,54 @@ Count Painter::paint(const Record& record, bool halfway, bool first, Words& out)
         count_.words = unsigned(out.size());
         return count_;
     }
-    // Clear both even if the application omits the lower pass this frame.
-    if (dual) {
-        bottom_ = true;
-        start(record.bottomClear);
-        bottom_ = false;
-        empty(record.clear);
-    } else {
-        start(record.clear);
-    }
-    window(0, 0, device::kScreenWidth, device::kScreenHeight);
-    ScissorEntry whole{};
-    whole.width = device::kScreenWidth, whole.height = device::kScreenHeight;
-    clip(whole);
     covers_[kOwnPicture] = cover(0, 0, device::kScreenWidth, device::kScreenHeight);
-    for (const Entry* e = record.first; e; e = e->next) {
-        if (!out.room(kSurfaceRoom + kGroupRoom + 32)) { // One draw, two spare commands and the end.
+    const auto all = [&](unsigned width) { // The view of a new picture.
+        window(0, 0, float(width), device::kScreenHeight);
+        ScissorEntry whole{};
+        whole.width = std::int16_t(width), whole.height = device::kScreenHeight;
+        clip(whole);
+    };
+    if (record.drawsLower && !halfway) { // The screens share one buffer.
+        start(record.lowerClear);
+        all(device::kLowerWidth);
+        entries(record.lower);
+        if (!out.room(kFillRoom + kStartRoom)) {
+            count_.overflow = true;
+        } else {
+            endList(device::After::Lower);
+            if (record.keepsUpper) {
+                count_.words = unsigned(out.size());
+                return count_;
+            }
+            clear(record.clear);
+            view_ = half_ = back_ = kUnit;
+            moving_ = false;
+            vertexPart_ = 0;
+            ++stamp_, used_ = 0;
+            all(device::kScreenWidth);
+            entries(record.first);
+        }
+    } else {
+        // A paired step always replaces both pictures, even if no bottom draw was recorded.
+        if (dual) {
+            bottom_ = true;
+            start(record.bottomClear);
+            bottom_ = false;
+            empty(record.clear);
+        } else {
+            start(record.clear);
+        }
+        all(device::kScreenWidth);
+        entries(record.first);
+    }
+    endList(device::After::Nothing);
+    count_.words = unsigned(out.size());
+    return count_;
+}
+
+void Painter::entries(const Entry* first) {
+    for (const Entry* e = first; e; e = e->next) {
+        if (!w_->room(kSurfaceRoom + kGroupRoom + 32)) { // One draw, two spare commands and the end.
             count_.overflow = true;
             break;
         }
@@ -507,6 +547,8 @@ Count Painter::paint(const Record& record, bool halfway, bool first, Words& out)
             drawTo(t);
             // LCD targets are rotated. The row count is the visible width.
             window(0, 0, t.height, device::kScreenHeight);
+            ScissorEntry whole{};
+            whole.height = device::kScreenHeight;
             whole.width = t.height;
             clip(whole);
             static constexpr Eye identity{
@@ -538,6 +580,9 @@ Count Painter::paint(const Record& record, bool halfway, bool first, Words& out)
         case Kind::Mist:
             mist(*static_cast<const BatchEntry*>(e));
             break;
+        case Kind::N64:
+            n64(*static_cast<const N64Entry*>(e));
+            break;
         case Kind::Post:
             post(static_cast<const PostEntry*>(e)->settings);
             break;
@@ -560,9 +605,6 @@ Count Painter::paint(const Record& record, bool halfway, bool first, Words& out)
             }
         }
     }
-    endList(device::After::Nothing);
-    count_.words = unsigned(out.size());
-    return count_;
 }
 
 } // namespace citrogx

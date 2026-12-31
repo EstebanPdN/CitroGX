@@ -21,12 +21,15 @@ set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 file(MAKE_DIRECTORY "${shader_dir}")
 add_custom_command(
     OUTPUT "${shader_dir}/programs.cpp" "${shader_dir}/scene_paths.inc"
-    BYPRODUCTS "${shader_dir}/programs.shbin"
+    BYPRODUCTS "${shader_dir}/programs.shbin" "${shader_dir}/n64.shbin"
     COMMAND "${CITROGX_PICASSO}" -o "${shader_dir}/programs.shbin"
             src/shaders/scene.v.pica src/shaders/hand.v.pica
+    COMMAND "${CITROGX_PICASSO}" -o "${shader_dir}/n64.shbin"
+            src/shaders/n64.v.pica src/shaders/hand.v.pica
     COMMAND "${Python3_EXECUTABLE}" -IB tools/scene_paths.py "${shader_dir}"
     WORKING_DIRECTORY "${root}"
     DEPENDS "${root}/src/shaders/scene.v.pica" "${root}/src/shaders/hand.v.pica"
+            "${root}/src/shaders/n64.v.pica"
             "${root}/tools/scene_paths.py" "${root}/tools/pica_shader_paths.py"
     COMMENT "Check and pack the PICA200 vertex programs"
     VERBATIM

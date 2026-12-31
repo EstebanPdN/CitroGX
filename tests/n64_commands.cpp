@@ -1,0 +1,237 @@
+// Check semantics at the converter boundary with generated inputs only.
+#include "expanded.hpp"
+#include "geometry.hpp"
+#include "citrogx/n64_transform.hpp"
+#include <stdexcept>
+#include <array>
+
+namespace {
+using namespace fast3d;
+namespace n64 = citrogx::n64;
+constexpr Command end{0xb8000000, 0};
+
+void check(bool value, const char* message) {
+    if (!value) {
+        throw std::runtime_error(message);
+    }
+}
+
+class Data : public Source {
+public:
+    std::map<Address, std::vector<Command>> lists;
+    std::array<u8, 64> matrix{};
+    std::array<u8, 16> image{};
+    std::array<u8, 2> entry{55, 119};
+    Command command(Address list, unsigned i) const override { return lists.at(list).at(i); }
+    Address resolve(u64 address) const override { return address; }
+    SourceVertex vertex(Address address, unsigned i) const override {
+        check(address == 0x100000004 && i < 8, "truncated vertex address");
+        return {{s16(i), s16(i * i), 0}, {0, 0}, {255, 0, 0, 255}, u16(i + 10)};
+    }
+    SourceLight light(Address address) const override {
+        check(address == 0x108 || address == 0x100, "light subrecord offset");
+        return address == 0x108 ? SourceLight{{201, 37, 23}, {-30, 5, 14}}
+                                : SourceLight{{12, 24, 36}, {}};
+    }
+    const u8* bytes(Address at, std::size_t n) const override {
+        if (at == 0x200 && n == 16) {
+            return image.data();
+        }
+        if (at == 0x300 && n == 8) {
+            return image.data() + 8;
+        }
+        if (at == 0x400 && n == 2) {
+            return entry.data();
+        }
+        check(at == 9 && n == matrix.size(), "matrix storage");
+        return matrix.data();
+    }
+    std::string name(Address a) const override { return std::to_string(a); }
+};
+
+void shapes() {
+    Data data;
+    data.lists[1] = {expanded(0x33000000, 0, 0), expanded(0x32004008, 16, 0x100000004),
+                     expanded(0x31010000, 0, 2)};
+    data.lists[2] = {{0xb5000000, 0x06000204}, end};
+    Converter build(data, Microcode::F3DEX);
+    CollisionGeometry mesh;
+    build.geometry(1, {}, std::ref(mesh));
+    check(!build.warnings() && mesh.triangles().size() == 2 && mesh.vertices().size() == 4,
+          "packed quad");
+    check(mesh.vertices().at(0).flags == 11 && mesh.vertices().at(3).flags == 14, "offset in vertices");
+    check(mesh.triangles()[0].indices == std::array<u32, 3>{0, 1, 2} &&
+              mesh.triangles()[1].indices == std::array<u32, 3>{0, 2, 3},
+          "diagonal and winding");
+    CollisionGeometry bound;
+    build.geometry(2, {.vertices = 0x100000004, .firstVertex = 2, .vertexCount = 4}, std::ref(bound));
+    check(bound.triangles().size() == 2 && bound.vertices()[3].flags == 15, "caller vertex window");
+    const auto image = expanded(0x2010001f, 0, 0x100000001);
+    check(image.high == 0xfd10001f && image.low == 0x100000001, "image reference");
+    bool rejected = false;
+    try {
+        expanded(0x32003006, 7, 1);
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    check(rejected, "misaligned vertex range");
+}
+
+void state() {
+    Data data;
+    data.lists[1] = {{0xbc000002, 0x80000040},
+                     expanded(0x42860010, 0x86000100, 0x100),
+                     expanded(0x42880010, 0x88000000, 0x100),
+                     {0xb7000000, 0x22001},
+                     {0xf9000000, 0x00000093},
+                     {0xef000000, 0x00505979},
+                     end};
+    Converter build(data, Microcode::F3DEX, RasterPolicy::Explicit);
+    const auto& look = build.look(build.material(1, {}));
+    check(!build.warnings() && look.cull == N64_CULL_BACK && (look.flags & N64_OWN_LIGHT) &&
+              look.light[0] == 201 && look.ambient[2] == 36 && look.direction[0] == -30,
+          "lighting and culling");
+    check(look.mode >= N64_MODES && look.mode != N64_BY_LAYER, "explicit pixel slot");
+    const auto& p = build.pixel(look.mode - N64_MODES);
+    using namespace citrogx;
+    const auto expected =
+        hand::pixels(hand::Over, hand::Depth{native::Compare::Greater, true}, native::Cull::None,
+                     native::alphaWord(native::Compare::Greater, 147));
+    check(p.alphaTest == expected.alphaTest && p.depth == expected.depth && p.blend == expected.blend,
+          "independent alpha, write and depth tests");
+    check(raster(0x00553078, false, true, 0).pixel.alphaTest ==
+              native::alphaWord(native::Compare::Greater, 127),
+          "cutout threshold");
+    check(raster(0x00552c78, false, true, 0).pixel.bias > 0, "decal bias");
+    check(!raster(0xffffffff, false, false, 0).valid, "unsupported blender");
+    data.lists[2] = {{0xb6000000, 0x2000},
+                     {0xbc000008, 0x0100ff80},
+                     {0xb7000000, 0x10000},
+                     {0xf8000000, 0x12345678},
+                     {0xfa000000, 0x33445566},
+                     {0xfb000000, 0xaabbccdd},
+                     end};
+    Converter layer(data, Microcode::F3DEX);
+    const auto& fog = layer.look(layer.material(2, {.geometry = CullBack}));
+    check(!layer.warnings() && fog.cull == N64_CULL_NONE && (fog.flags & N64_OWN_FOG) &&
+              fog.fog[0] == 0x12 && fog.fogStart == 128.f / 255.f,
+          "fog range and geometry clear");
+}
+
+void cycles() {
+    Data data;
+    // One cycle aliases TEXEL1 to the first sampler. Cycle two exchanges
+    // the texture selector roles. A live second sampler must fail the export.
+    constexpr u32 useTexel1 = 0xfffcf279u;
+    constexpr u32 replaceD = (useTexel1 & ~(7u << 15)) | (2u << 15);
+    data.lists[1] = {{0xfcffffff, replaceD}, end};
+    data.lists[2] = {{0xba001402, 1u << 20}, {0xfcffffff, 0xfffe793c}, end};
+    data.lists[3] = {{0xba001402, 1u << 20}, {0xfcffffff, (0xfffe793c & ~(7u << 6)) | (2u << 6)}, end};
+    data.lists[4] = {{0xba001402, 1u << 20}, {0xfcffffff, (0xfffe793c & ~(7u << 6)) | (1u << 6)}, end};
+    Converter build(data, Microcode::F3DEX);
+    const auto word = [&](unsigned list, unsigned stage) {
+        const auto& m = build.look(build.material(list, {}));
+        return build.combiner(m.combiner).words[6 * stage] & 15;
+    };
+    check(word(1, 0) == 3 && word(2, 0) == 0 && word(3, 1) == 3 && !build.warnings(),
+          "texture selector resolution");
+    (void)word(4, 1);
+    check(build.warnings() != 0, "second live sampler");
+}
+
+void screen() {
+    Data data;
+    data.lists[1] = {
+        {0xfe000000, 1},          {0xff000000, 1},          {0xef300000, 4}, {0xee000000, 0x43210012},
+        {0xed004008, 0x00100120}, {0xf7000000, 0x12341234}, {0xf64fc3bc, 0}, end};
+    Converter build(data, Microcode::F3DEX);
+    auto draws = build.rectangles(1);
+    const auto& a = draws.at(0);
+    check(draws.size() == 1 && a.depthTarget && a.primitiveDepth && a.depth == 0x4321 && a.clipped &&
+              a.clip.left == 4 && a.clip.top == 8 && a.cycle == 3 && a.box.right == 1276 &&
+              a.box.bottom == 956 && a.fill == 0x12341234,
+          "depth fill and clip");
+    data.lists[2] = {{0xba001402, 2u << 20},
+                     {0xe501c01c, 0x02000000},
+                     {0xb4000000, 0xffe00020},
+                     {0xb3000000, 0x1000fc00},
+                     end};
+    draws = build.rectangles(2);
+    const auto& b = draws.at(0);
+    check(!build.warnings() && b.textured && b.tile.flip && b.tile.copy && b.tileNumber == 2 &&
+              b.tile.s == -32 && b.tile.t == 32 && b.tile.ds == 4096 && b.tile.dt == -1024,
+          "flipped copy");
+    build.list(1, {});
+    check(build.warnings() != 0, "mesh must not swallow a screen fill");
+}
+
+void palette() {
+    Data data;
+    // Upload two rows. Replace the second in a separate block. Select just
+    // that row and one IA16 palette entry. The first row has no palette.
+    data.image.fill(5);
+    data.image[0] = 99;
+    data.lists[1] = {{0xfd480007, 0x200},      {0xf5480000, 0x07000000}, {0xf3000000, 0x0700f000},
+                     {0xfd480007, 0x300},      {0xf5480001, 0x07000000}, {0xf3000000, 0x07007000},
+                     {0xfd100000, 0x400},      {0xf5100105, 0x07000000}, {0xf0000000, 0x07000000},
+                     {0xba000e02, 0x0000c000}, {0xf5480201, 0},          {0xf2000000, 0x0001c000},
+                     {0xbb000001, 0xffffffff}, {0xfc121824, 0xff33ffff}, end};
+    Converter build(data, Microcode::F3DEX);
+    const auto index = build.material(1, {});
+    check(!build.warnings() && build.look(index).image == 0, "partial CI8 palette");
+    data.image[8] = 6;
+    try {
+        build.material(1, {});
+        throw std::runtime_error("missing palette entry was accepted");
+    } catch (const std::invalid_argument&) {
+    }
+}
+
+void matrices() {
+    Data data;
+    for (unsigned i = 0; i < 4; ++i) {
+        data.matrix[10 * i + 1] = 1;
+    }
+    data.matrix[25] = 4;
+    data.matrix[56] = 0x80; // translate X by 4.5 in the packed signed 16.16 matrix
+    constexpr Command v{0x04000c2f, 0x100000004}, tri{0xbf000000, 0x000204};
+    data.lists[1] = {{0x01060040, 9},
+                     v,
+                     {0xb2100000, 0x12345678},
+                     {0xb2140002, 0x43212345},
+                     tri,
+                     {0xbd000000, 0},
+                     v,
+                     tri,
+                     end};
+    Converter build(data, Microcode::F3DEX);
+    const auto index = build.list(1, {.geometry = Smooth});
+    const auto& vtx = build.vertices(index);
+    check(vtx.size() == 6 && vtx[0].color[1] == 0x34 && vtx[1].s == 0x4321 && vtx[1].t == 0x2345 &&
+              vtx[2].matrix == 0 && vtx[3].matrix == 3,
+          "modified corners and palette indices");
+    const auto& palette = build.matrices(index);
+    check(!build.warnings() && palette.size() == 2 && palette[0].m[0][3] == 4.5f &&
+              palette[1].m[0][3] == 0.f,
+          "matrix load, pop and vertex latching");
+    n64::ModelStack<2> stack;
+    check(stack.push() && !stack.push(), "bounded push");
+    stack.load(palette[0]);
+    stack.multiply(palette[0]);
+    check(stack.top().m[0][3] == 9.f && stack.pop() && !stack.pop(), "composition and underflow");
+    data.lists[2] = {
+        {0xda380002, 9}, {0x01003006, 0x100000004}, {0x05000204, 0}, {0xd8380002, 64}, {0xdf000000, 0}};
+    Converter ex2(data, Microcode::F3DEX2);
+    check(ex2.matrices(ex2.list(2, {})).at(0).m[0][3] == 4.5f && !ex2.warnings(),
+          "F3DEX2 matrix flags");
+}
+} // namespace
+
+int main() {
+    shapes();
+    state();
+    cycles();
+    screen();
+    matrices();
+    palette();
+}

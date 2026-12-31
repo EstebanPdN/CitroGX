@@ -39,6 +39,7 @@ std::unique_ptr<pica::Gpu> gGpu;
 
 void *gColor, *gDepth, *gCopy[kCopies], *gOutlines, *gMistPixels, *gGlowPixels[kGlows];
 Bottom gBottom;
+std::uint16_t* gLower;
 Target gScreen, gSilhouettes, gMist, gCopies[kCopies], gGlows[kGlows];
 struct Lcd {
     void* pixels;
@@ -101,21 +102,21 @@ void allocateGlows() {
         gGlows[i] = {physical(gGlowPixels[i]), gScreen.depth, width, height};
     }
 }
-bool allocateBuffers() {
+bool allocateBuffers(bool effects) {
     gColor = vramAllocAt(kBufferBytes, VRAM_ALLOC_A);
     gDepth = vramAllocAt(kBufferBytes, VRAM_ALLOC_B);
     if (!gColor || !gDepth) {
         return false;
     }
     gScreen = {physical(gColor), physical(gDepth), kRow, kScreenWidth};
-    for (unsigned i = 0; i < kCopies; ++i) {
+    for (unsigned i = 0; i < (effects ? kCopies : 1); ++i) {
         const u16 width = i ? 256 : 128, height = i ? 512 : 256;
         if (!(gCopy[i] = vramMemAlign(width * height * 4, 128))) {
             return false;
         }
         gCopies[i] = {physical(gCopy[i]), gScreen.depth, width, height};
     }
-    if (!(gOutlines = vramAlloc(256 * 512 * 2))) {
+    if (effects && !(gOutlines = vramAlloc(256 * 512 * 2))) {
         return false;
     }
     for (Lcd& l : gLcd) {
@@ -123,7 +124,9 @@ bool allocateBuffers() {
             return false;
         }
     }
-    gSilhouettes = {physical(gOutlines), physical(gDepth), 256, 512, 0x00040000};
+    if (effects) {
+        gSilhouettes = {physical(gOutlines), physical(gDepth), 256, 512, 0x00040000};
+    }
     gMistPixels = vramAlloc(4u << (kMistX + kMistY));
     if (gMistPixels) {
         gMist = {physical(gMistPixels), gScreen.depth, 1u << kMistX, 1u << kMistY};
@@ -149,6 +152,13 @@ void copyBytes(u32 from, u32 to, u32 bytes) {
 }
 
 void copyAfter(const Part& p) {
+    if (p.after == After::Lower) {
+        if (gLower) {
+            gGpu->job({kTransferJob, gScreen.color, physical(gLower), kLowerWidth << 16 | kRow,
+                       kLowerWidth << 16 | kScreenHeight, kToRgb565 | kNarrower, 0, 0});
+        }
+        return;
+    }
     if (p.after == After::Nothing || !p.to) {
         return;
     }
@@ -213,11 +223,11 @@ void present(unsigned picture, bool intermediate) {
 
 } // namespace
 
-bool start(void (*report)(const char*), bool post, bool dual) {
+bool start(void (*report)(const char*), bool post, bool dual, bool effects) {
     if (gActive || gStalled) {
         return false;
     }
-    if (!allocateBuffers() || (dual && !gBottom.allocate(gShown))) {
+    if (!allocateBuffers(effects) || (dual && !gBottom.allocate(gShown))) {
         releaseBuffers();
         if (report) {
             report("Cannot allocate the GPU buffers.\n");
@@ -299,6 +309,15 @@ std::size_t linearLeft(const void* p) {
     const u32 at = physical(p);
     return at >= kLinearPhysical ? hostLinearSize() - (at - kLinearPhysical) : 0;
 }
+bool lowerBuffers() {
+    if (!gLower) {
+        gLower = static_cast<std::uint16_t*>(linearMemAlign(kLowerWidth * kScreenHeight * 2, 128));
+    }
+    return gLower;
+}
+const std::uint16_t* lowerPixels() {
+    return gLower;
+}
 void* linear(std::size_t size, std::size_t align) {
     return linearMemAlign(size, align);
 }
@@ -311,7 +330,7 @@ void flush(const void*, std::size_t) {
 } // The model reads the memory of the program.
 
 void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part* parts, unsigned count,
-            unsigned firstQuestion, unsigned questions, float, bool intermediate) {
+            unsigned firstQuestion, unsigned questions, float, bool intermediate, bool shows) {
     if (!gActive || gStalled) {
         return;
     }
@@ -339,7 +358,9 @@ void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part*
         copyAfter(parts[i]);
     }
     answerAll(firstQuestion, questions);
-    present(picture, intermediate);
+    if (shows) {
+        present(picture, intermediate);
+    }
     {
         const std::lock_guard hold(gLock);
         gListsDone = picture + 1;

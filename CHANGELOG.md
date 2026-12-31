@@ -42,6 +42,12 @@
 - Add the [postcard](examples/quads/main.cpp) with command bounds checks and LCD readback for both eyes.
 - Add optional 400 × 240 and 320 × 240 output with `startDual()`, `selectScreen()` and `captureBottom()`. The existing `start()` leaves the lower LCD to the application. The native data format stays at version 3.
 - Add the `dual_screen` example with touch input and tests for paired output on the software PICA200.
+- Document the [Fast3D equivalents](tools/n64/EQUIVALENCES.md). Add a host-only CMake target, expanded resource adapter, model matrix palettes, vertex edits, texture subranges, palette updates, explicit pixel states and an ordered collision visitor.
+- Add native rectangle, transform and sprite helpers. Verify the example ELF excludes the host converter.
+- Add a [build-time converter](tools/n64/README.md) for a subset of Fast3D, F3DEX and F3DEX2. The optional N64 sample uses generated triangles and rectangles on both LCDs.
+- Add native N64 mesh draws, a PICA200 vertex program, six-stage combiners, state for dynamic draws and version 2 N64 packs. The existing scene file version stays unchanged.
+- Add lower-screen draws, upper-screen retention and cancellation of an open step. Track the latest upper picture independently of lower-only updates.
+- Keep caller geometry in the model cache key. Read only the used bytes in the last row of a cropped tile.
 
 ## [1.0](https://github.com/EstebanPdN/CitroGX/releases/tag/v1.0) - 2026-12-28
 

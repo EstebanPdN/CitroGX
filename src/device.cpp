@@ -21,8 +21,8 @@ constexpr double kTicksPerMs = 268111.856;
 constexpr u32 kVideoPhysical = 0x18000000, kVideoVirtual = 0x1F000000;
 constexpr u32 kJobEnds[]{GSPGPU_EVENT_PPF, GSPGPU_EVENT_P3D};
 
-enum class JobKind : u8 { List, Copy, Transfer };
-constexpr const char* kJobNames[]{"list", "copy", "transfer"};
+enum class JobKind : u8 { List, Copy, Transfer, Lower };
+constexpr const char* kJobNames[]{"list", "copy", "transfer", "lower"};
 struct Job {
     u32 words[8];
     u8 events; // Required completion events.
@@ -35,6 +35,7 @@ struct Job {
     const u32* audit{};
     bool intermediate{}, bottom{};
     float buildMs{};
+    bool endsLowerOnly{};
 };
 
 LightLock gLock = 1;
@@ -60,6 +61,9 @@ Bottom gBottom;
 Target gScreen, gSilhouettes, gMist, gCopies[kCopies], gGlows[kGlows];
 void *gMistPixels, *gGlowPixels[kGlows];
 void* gLcd[kLcdBuffers];
+void* gLower[2]; // RGB565 buffers of the lower LCD in linear memory.
+std::atomic<int> gLowerDone{-1};
+unsigned gLowerNext, gLowerSwap;
 u32 gFree; // One bit per free LCD buffer.
 int gPrevious = -1, gShown = -1, gPending = -1, gFilling = -1;
 int gReady[kLcdBuffers];
@@ -145,6 +149,15 @@ void present() {
     }
 }
 
+// The LCD took the other buffer at least one step ago, thus it does not read this one.
+void presentLower() {
+    gLowerDone = int(gLowerNext);
+    void* const p = gLower[gLowerNext];
+    gLowerNext ^= 1;
+    gLowerSwap ^= 1;
+    gspPresentBuffer(GSP_SCREEN_BOTTOM, gLowerSwap, p, p, kScreenHeight * 2, GSP_RGB565_OES | 1 << 8);
+}
+
 void reportSubmissionError(void (*report)(const char*), Result error) {
     if (!report || !R_FAILED(error)) {
         return;
@@ -182,6 +195,8 @@ void kick() {
         gFilling = __builtin_ctz(gFree);
         gFree &= ~(1u << gFilling);
         j.words[2] = u32(gLcd[gFilling]);
+    } else if (j.kind == JobKind::Lower) {
+        j.words[2] = u32(gLower[gLowerNext]);
     }
     gWaiting = j.events;
     gStarted = svcGetSystemTick();
@@ -217,6 +232,10 @@ void onInterrupt(void* event) {
                     flush(j.read, j.readBytes);
                 }
                 break;
+            case JobKind::Lower:
+                gCopyTime += ms;
+                presentLower();
+                break;
             case JobKind::List:
                 gListTime += ms;
                 if (!j.last) {
@@ -244,6 +263,9 @@ void onInterrupt(void* event) {
                     present();
                 }
                 break;
+            }
+            if (j.endsLowerOnly) {
+                gListTime = gCopyTime = 0;
             }
             ++gTail;
             kick();
@@ -340,7 +362,8 @@ void reportStall() {
 
 // Complete the report before either waiter observes the timeout.
 void checkStallLocked() {
-    if (gStalled || (!gWaiting && !gStarved) || milliseconds(svcGetSystemTick() - gStarted) <= 4000) {
+    // In an emulator, the tick of this core can be behind the tick of the core that started the job.
+    if (gStalled || (!gWaiting && !gStarved) || s64(svcGetSystemTick() - gStarted) <= s64(4000 * kTicksPerMs)) {
         return;
     }
     reportStall();
@@ -395,7 +418,7 @@ void allocateGlows() {
     }
 }
 
-bool allocateBuffers() {
+bool allocateBuffers(bool effects) {
     // Put color and depth in separate VRAM banks.
     gColor = vramAllocAt(kBufferBytes, VRAM_ALLOC_A);
     gDepth = vramAllocAt(kBufferBytes, VRAM_ALLOC_B);
@@ -403,7 +426,7 @@ bool allocateBuffers() {
         return false;
     }
     gScreen = {osConvertVirtToPhys(gColor), osConvertVirtToPhys(gDepth), kRow, kScreenWidth};
-    for (unsigned i = 0; i < kCopies; ++i) {
+    for (unsigned i = 0; i < (effects ? kCopies : 1); ++i) {
         const u16 width = i ? 256 : 128, height = i ? 512 : 256;
         if (!(gCopy[i] = vramMemAlign(width * height * 4, 128))) {
             return false;
@@ -411,7 +434,7 @@ bool allocateBuffers() {
         gCopies[i] = {osConvertVirtToPhys(gCopy[i]), gScreen.depth, width, height};
     }
     constexpr std::size_t kOutlineBytes = 256 * 512 * 2;
-    if (!(gOutlines = vramAlloc(kOutlineBytes))) {
+    if (effects && !(gOutlines = vramAlloc(kOutlineBytes))) {
         return false;
     }
     for (void*& p : gLcd) {
@@ -423,7 +446,10 @@ bool allocateBuffers() {
     if (gShown >= 0) {
         gFree &= ~(1u << gShown);
     }
-    gSilhouettes = {osConvertVirtToPhys(gOutlines), osConvertVirtToPhys(gDepth), 256, 512, 0x00040000};
+    if (effects) {
+        gSilhouettes = {osConvertVirtToPhys(gOutlines), osConvertVirtToPhys(gDepth), 256, 512,
+                        0x00040000};
+    }
     gMistPixels = vramAlloc(4u << (kMistX + kMistY));
     if (gMistPixels && !(u32(gMistPixels) & 127)) {
         gMist = {osConvertVirtToPhys(gMistPixels), gScreen.depth, 1u << kMistX, 1u << kMistY};
@@ -436,11 +462,11 @@ bool allocateBuffers() {
 
 } // namespace
 
-bool start(void (*report)(const char*), bool post, bool dual) {
+bool start(void (*report)(const char*), bool post, bool dual, bool effects) {
     if (gActive || gStalled) {
         return false;
     }
-    if (!allocateBuffers() || (dual && !gBottom.allocate(gShown))) {
+    if (!allocateBuffers(effects) || (dual && !gBottom.allocate(gShown))) {
         releaseBuffers();
         if (report) {
             report("Cannot allocate the GPU buffers.\n");
@@ -574,6 +600,7 @@ void flush(const void* p, std::size_t size) {
 namespace {
 
 constexpr u32 kWhole = kScreenWidth << 16 | kRow, kToRgb8 = 1u << 12, kToRgb565 = 2u << 12;
+constexpr u32 kLowerWhole = kLowerWidth << 16 | kRow, kLowerUsed = kLowerWidth << 16 | kScreenHeight;
 constexpr u32 kUsed = kScreenWidth << 16 | kScreenHeight,
               kNarrower = 1u << 2; // Skip the 16 padding pixels.
 
@@ -601,6 +628,18 @@ void addCopy(unsigned picture, const Part& p) {
     const u32 color = u32(p.bottom ? gBottom.color : gColor);
     const u32 depth = u32(p.bottom ? gBottom.depth : gDepth);
     const unsigned width = p.bottom ? kBottomWidth : kScreenWidth;
+    if (p.after == After::Lower) {
+        if (gLower[0]) {
+            add({{0x01000103, color, 0, kLowerWhole, kLowerUsed, kToRgb565 | kNarrower, 0, 0},
+                 1u << GSPGPU_EVENT_PPF,
+                 JobKind::Lower,
+                 false,
+                 picture,
+                 0,
+                 0});
+        }
+        return;
+    }
     if (p.after == After::Nothing || !p.to) {
         return;
     }
@@ -681,7 +720,7 @@ bool validFrame(const Load* loads, unsigned loadCount, const Part* parts, unsign
 } // namespace
 
 void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part* parts, unsigned count,
-            unsigned firstQuestion, unsigned questions, float buildMs, bool intermediate) {
+            unsigned firstQuestion, unsigned questions, float buildMs, bool intermediate, bool shows) {
     LightLock_Lock(&gLock);
     if (!gActive || gStalled) {
         LightLock_Unlock(&gLock);
@@ -718,10 +757,14 @@ void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part*
         gJobs[(gHead - 1) % std::size(gJobs)].audit = parts[i].audit;
         addCopy(picture, parts[i]);
     }
-    addTransfer(picture);
-    Job& transfer = gJobs[(gHead - 1) % std::size(gJobs)];
-    transfer.buildMs = buildMs;
-    transfer.intermediate = intermediate;
+    if (shows) {
+        addTransfer(picture);
+        Job& transfer = gJobs[(gHead - 1) % std::size(gJobs)];
+        transfer.buildMs = buildMs;
+        transfer.intermediate = intermediate;
+    } else {
+        gJobs[(gHead - 1) % std::size(gJobs)].endsLowerOnly = true;
+    }
     kick();
     LightLock_Unlock(&gLock);
 }
@@ -888,6 +931,34 @@ void waitList(unsigned picture, Waiter who) {
         checkStallLocked();
         LightLock_Unlock(&gLock);
     }
+}
+
+bool lowerBuffers() {
+    if (gLower[0]) {
+        return true;
+    }
+    constexpr std::size_t bytes = kLowerWidth * kScreenHeight * 2;
+    void *first = linearMemAlign(bytes, 128), *second = linearMemAlign(bytes, 128);
+    if (!first || !second) {
+        linearFree(first), linearFree(second);
+        return false;
+    }
+    for (void* p : {first, second}) {
+        std::memset(p, 0, bytes);
+        flush(p, bytes);
+    }
+    LightLock_Lock(&gLock);
+    gLower[1] = second, gLower[0] = first;
+    LightLock_Unlock(&gLock);
+    return true;
+}
+const std::uint16_t* lowerPixels() {
+    const int n = gLowerDone;
+    constexpr auto bytes = kLowerWidth * kScreenHeight * sizeof(std::uint16_t);
+    if (n < 0 || R_FAILED(GSPGPU_InvalidateDataCache(gLower[n], bytes))) {
+        return nullptr;
+    }
+    return static_cast<const std::uint16_t*>(gLower[n]);
 }
 
 unsigned refreshes() {

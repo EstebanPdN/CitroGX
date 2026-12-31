@@ -17,13 +17,15 @@
 
 extern const unsigned char citrogxVertexPrograms[];
 extern const unsigned int citrogxVertexPrograms_size;
+extern const unsigned char citrogxN64Programs[];
+extern const unsigned int citrogxN64Programs_size;
 
 namespace citrogx {
 namespace {
 
 // Keep the current record, the worker record and its previous pose.
 constexpr unsigned kSteps = 3, kLists = 4;
-constexpr std::size_t kStepBytes = 1536 * 1024, kListWords = 160 * 1024;
+std::size_t gStepBytes, gListWords; // The room of one step and of one list.
 constexpr double kTicksPerMs = 268111.856;
 
 // Keep camera values for interpolation.
@@ -58,6 +60,7 @@ bool gInStep, gBottom, gInSilhouette;
 unsigned screenWidth() {
     return gBottom ? device::kBottomWidth : device::kScreenWidth;
 }
+unsigned gUpperEnd; // One past the last submitted upper picture, excluding lower-only steps.
 const Surface* gKept;            // Last shallow copy in this step.
 const Zone* gZone;               // Null disables the mask.
 const Surface *gWhole, *gParted; // Cache the original and masked surfaces.
@@ -127,7 +130,7 @@ void makeTargetQuads(Vertex* corner) {
 }
 
 // Build the shared images, the quad indices and the vertex programs.
-bool makeFixed() {
+bool makeFixed(bool n64) {
     constexpr unsigned kImages = 7 + device::kCopies + device::kGlows;
     constexpr std::size_t kRecords = 512, kRamp = 256 * 8 * 2, kWhite = 8 * 8 * 2,
                           kIndices = kQuads * 6 * 2;
@@ -202,11 +205,13 @@ bool makeFixed() {
     constexpr unsigned kRoom = 2048;
     std::vector<u32> spare(kRoom);
     gFixed.program.resize(kRoom);
-    const unsigned words = citrogxProgramWords(citrogxVertexPrograms, citrogxVertexPrograms_size, 0,
-                                               gFixed.program.data(), kRoom, &gFixed.entry[0]);
+    const void* file = n64 ? citrogxN64Programs : citrogxVertexPrograms;
+    const unsigned fileSize = n64 ? citrogxN64Programs_size : citrogxVertexPrograms_size;
+    const unsigned words =
+        citrogxProgramWords(file, fileSize, 0, !n64, gFixed.program.data(), kRoom, &gFixed.entry[0]);
     gFixed.program.resize(words);
-    return words && citrogxProgramWords(citrogxVertexPrograms, citrogxVertexPrograms_size, 1,
-                                        spare.data(), kRoom, &gFixed.entry[1]);
+    return words &&
+           citrogxProgramWords(file, fileSize, 1, !n64, spare.data(), kRoom, &gFixed.entry[1]);
 }
 
 void (*gCostLine)(const char*);
@@ -286,8 +291,8 @@ void work(void*) {
             if (device::stalled()) {
                 break;
             }
-            u32* memory = gListMemory + picture % kLists * kListWords;
-            Words words(memory, memory + kListWords);
+            u32* memory = gListMemory + picture % kLists * gListWords;
+            Words words(memory, memory + gListWords);
             const u64 start = svcGetSystemTick();
             const bool slowly = gCostPictures;
             if (slowly) {
@@ -321,7 +326,7 @@ void work(void*) {
                 gCostPictures = gCostPictures - 1;
             } else {
                 device::submit(picture, gVideo->loads(), gVideo->loadCount(), gCount.part, gCount.parts,
-                               r.firstQuestion, last ? r.questions : 0, buildMs, !last);
+                               r.firstQuestion, last ? r.questions : 0, buildMs, !last, !r.keepsUpper);
             }
         }
         gBuilt = n + 1;
@@ -403,16 +408,25 @@ static u64 gWaitTicks;
 static ProjectionCheck gProjection;
 static float viewportWidth, viewportHeight;
 
-static bool startRenderer(void (*report)(const char*), bool post, bool dual) {
-    if (gThread || device::stalled()) {
+Record& openRecord() {
+    return record();
+}
+
+static bool startWith(void (*report)(const char*), bool post, bool n64, bool dual, const n64::Room& room = {}) {
+    // A list needs the vertex programs, the state and a clear before its first draw.
+    if (gThread || device::stalled() || room.stepBytes < 64 * 1024 || room.listWords < 16 * 1024 ||
+        room.stepBytes > (SIZE_MAX / kSteps & ~std::size_t(127)) ||
+        room.listWords > (SIZE_MAX / (kLists * sizeof(u32)) & ~std::size_t(31))) {
         return false;
     }
-    if (!device::start(report, post, dual)) {
+    gStepBytes = (room.stepBytes + 127) & ~std::size_t(127);
+    gListWords = (room.listWords + 31) & ~std::size_t(31);
+    if (!device::start(report, post, dual, !n64)) {
         return false;
     }
-    gStepMemory = device::linear(kSteps * kStepBytes, 128);
-    gListMemory = static_cast<u32*>(device::linear(kLists * kListWords * 4, 128));
-    if (!gStepMemory || !gListMemory || !makeFixed()) {
+    gStepMemory = device::linear(kSteps * gStepBytes, 128);
+    gListMemory = static_cast<u32*>(device::linear(kLists * gListWords * 4, 128));
+    if (!gStepMemory || !gListMemory || !makeFixed(n64)) {
         releaseResources();
         return false;
     }
@@ -426,14 +440,14 @@ static bool startRenderer(void (*report)(const char*), bool post, bool dual) {
     viewportWidth = viewportHeight = 0;
     picturesForStep(30);
     for (unsigned i = 0; i < kSteps; ++i) {
-        gRecords[i].place(static_cast<u8*>(gStepMemory) + i * kStepBytes, kStepBytes);
+        gRecords[i].place(static_cast<u8*>(gStepMemory) + i * gStepBytes, gStepBytes);
     }
     for (auto& bank : gViews) {
         for (auto& slot : bank) {
             slot.count = 0;
         }
     }
-    gStep = gPictures = 0;
+    gStep = gPictures = gUpperEnd = 0;
     gBuilt = 0;
     gStop = false;
     gInStep = false;
@@ -452,11 +466,14 @@ static bool startRenderer(void (*report)(const char*), bool post, bool dual) {
 }
 
 bool start(void (*report)(const char*), bool post) {
-    return startRenderer(report, post, false);
+    return startWith(report, post, false, false);
 }
 
 bool startDual(void (*report)(const char*), bool post) {
-    return startRenderer(report, post, true);
+    return startWith(report, post, false, true);
+}
+bool n64::start(void (*report)(const char*), const Room& room) {
+    return startWith(report, false, true, false, room);
 }
 
 bool auditLists() {
@@ -464,7 +481,7 @@ bool auditLists() {
         return false;
     }
     if (!gAuditMemory.load()) {
-        gAuditMemory = static_cast<u32*>(device::linear(kLists * kListWords * 4, 128));
+        gAuditMemory = static_cast<u32*>(device::linear(kLists * gListWords * 4, 128));
     }
     return gAuditMemory.load() != nullptr;
 }
@@ -508,7 +525,7 @@ bool captureBetween(std::uint8_t* rows) {
 }
 
 bool awaitLatest() {
-    const unsigned sent = gInStep ? record().firstPicture : gPictures;
+    const unsigned sent = gUpperEnd;
     if (!sent) {
         return false;
     }
@@ -604,9 +621,25 @@ void endStep() {
         return;
     }
     gInStep = false;
-    gLost += record().lost;
+    Record& r = record();
+    if (r.keepsUpper) { // One picture for the lower screen, or none.
+        r.pictures = r.drawsLower && r.pictures ? 1 : 0;
+        gPictures = r.firstPicture + r.pictures;
+    } else if (r.pictures) {
+        gUpperEnd = gPictures;
+    }
+    gLost += r.lost;
     ++gStep;
     LightSemaphore_Release(&gHanded, 1);
+}
+
+void dropStep() {
+    if (gInStep) {
+        Record& r = record();
+        r.keepsUpper = true;
+        r.drawsLower = false;
+        endStep();
+    }
 }
 
 void finish() {
@@ -1191,7 +1224,7 @@ void post(const Post& settings) {
 }
 
 void copyPicture(Copy copy, float x, float y, float width, float height, bool keep) {
-    if (gBottom || copy >= Copy::Count || gCopies == kMostCopies || !(width > 0 && height > 0)) {
+    if (gBottom || copy >= Copy::Count || !gFixed.copies[unsigned(copy)] || gCopies == kMostCopies || !(width > 0 && height > 0)) {
         return;
     }
     auto* e = record().add<CopyEntry>(Kind::Copy);
@@ -1236,8 +1269,36 @@ static void silhouetteEntry(unsigned number) {
         gInSilhouette = number < kSilhouettes;
     }
 }
+bool lowerScreen(std::uint32_t rgba) {
+    Record& r = record();
+    if (!gInStep || r.drawsLower || device::screen(true).color || !device::lowerBuffers()) {
+        return false;
+    }
+    ++gEyes;
+    gQuadEntry = nullptr;
+    r.drawsLower = true;
+    r.lowerClear = rgba;
+    r.select(true);
+    return true;
+}
+void upperScreen() {
+    if (!gInStep || !record().drawsLower) {
+        return;
+    }
+    ++gEyes;
+    gQuadEntry = nullptr;
+    record().select(false);
+}
+void keepUpper() {
+    if (gInStep && !device::screen(true).color) {
+        record().keepsUpper = true;
+    }
+}
+const std::uint16_t* lowerPicture() {
+    return device::lowerPixels();
+}
 void silhouette(unsigned number) {
-    if (gBottom || number >= kSilhouettes) {
+    if (gBottom || number >= kSilhouettes || !gFixed.silhouettes) {
         return;
     }
     static constexpr native::Look look =
