@@ -14,6 +14,7 @@
 #include "render/painted_mix.hpp"
 #include "render/room_normals.hpp"
 
+#include <iterator>
 #include <algorithm>
 #include <array>
 #include <cstdio>

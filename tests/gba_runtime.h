@@ -56,6 +56,17 @@ static unsigned checkGbaAssets(void) {
     for (size_t i = 0; i < sizeof compressed; ++i) {
         REQUIRE_GBA(!cgxGbaUnpackLz10(scratch, 10, compressed, i, &length) && !length);
     }
+    /* Maximum run and an uneven three-byte repeat, with a sentinel past the buffer. */
+    uint8_t expanded[20] = {0};
+    expanded[19] = 123;
+    const uint8_t repeated[] = {16, 19, 0, 0, 64, 42, 0xf0, 0};
+    REQUIRE_GBA(cgxGbaUnpackLz10(expanded, 19, repeated, sizeof repeated, &length));
+    REQUIRE_GBA(length == 19 && expanded[19] == 123);
+    for (unsigned i = 0; i < 19; ++i) REQUIRE_GBA(expanded[i] == 42);
+    const uint8_t uneven[] = {16, 11, 0, 0, 16, 1, 2, 3, 0x50, 2};
+    REQUIRE_GBA(cgxGbaUnpackLz10(expanded, 11, uneven, sizeof uneven, &length));
+    REQUIRE_GBA(length == 11 && expanded[11] == 42);
+    for (unsigned i = 0; i < 11; ++i) REQUIRE_GBA(expanded[i] == i % 3 + 1);
     const uint8_t invalid[] = {16, 3, 0, 0, 128, 0, 0};
     REQUIRE_GBA(!cgxGbaUnpackLz10(scratch, 10, invalid, sizeof invalid, &length));
     REQUIRE_GBA(!cgxGbaUnpackLz10(scratch, 9, compressed, sizeof compressed, &length));

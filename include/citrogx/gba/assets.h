@@ -98,9 +98,14 @@ static inline bool cgxGbaUnpackLz10(void* dst, size_t capacity, const uint8_t* s
             if (back > n || run > length - n) {
                 return false;
             }
-            /* Each newly produced byte can be the source for the next one. */
-            for (unsigned j = 0; j < run; ++j, ++n) {
-                out[n] = out[n - back];
+            /* A run may repeat its own prefix. Each individual copy ends at or
+             * before its destination, and the next copy can use the new bytes. */
+            size_t left = run;
+            while (left) {
+                const size_t chunk = left < back ? left : back;
+                memcpy(out + n, out + n - back, chunk);
+                n += chunk;
+                left -= chunk;
             }
         }
     }

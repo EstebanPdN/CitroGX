@@ -3,6 +3,7 @@
 #include "frustum.hpp"
 #include "veiling.hpp"
 
+#include <iterator>
 #include <3ds.h>
 #include <cstdio>
 #include <cstdlib>

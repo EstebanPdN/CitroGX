@@ -3,6 +3,7 @@
 #include "render/render.hpp"
 #include "render/audit.hpp"
 
+#include <iterator>
 #include <3ds.h>
 #include <algorithm>
 #include <atomic>

@@ -19,6 +19,7 @@
 #ifndef WW_RENDER_SHADOW_SOFTEN_HPP
 #define WW_RENDER_SHADOW_SOFTEN_HPP
 
+#include <iterator>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

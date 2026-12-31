@@ -1,3 +1,4 @@
+#include <iterator>
 #include <citrogx/hd.hpp>
 #include "render/lamp.hpp"
 #include "render/idle_storage.hpp"

@@ -15,6 +15,7 @@
 #include "shadow_focus.hpp"
 #include "shadow_split.hpp"
 
+#include <iterator>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
