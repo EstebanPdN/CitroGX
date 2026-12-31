@@ -47,7 +47,19 @@ jobs:
             echo 'The host converter must not be linked into a 3DS program.'
             exit 1
           fi
+      - name: Keep the generated examples and checks for review
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: CitroGX-1.1-3DSX
+          path: build-3ds/*.3dsx
+          if-no-files-found: error
+          retention-days: 14
       - name: Build retained layers with two command lists
         run: |
           cmake -S . -B build-3ds -DCITROGX_SHORT_QUEUE=ON
           cmake --build build-3ds --target offscreen_3dsx
+      - name: Check the portable paths and a Core-only consumer configuration
+        run: |
+          cmake -S . -B build-3ds -DCITROGX_SCALAR=ON -DCITROGX_HD=OFF
+          cmake --build build-3ds --target contracts_3dsx canvas_3dsx snes_train_3dsx
