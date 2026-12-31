@@ -1,4 +1,5 @@
 #include <citrogx/commands.hpp>
+#include <citrogx/draw.hpp>
 #include <citrogx/ds.hpp>
 #include <citrogx/hand.hpp>
 #include <citrogx/native_format.h>
@@ -388,6 +389,43 @@ bool drawsRequireTheWholePacket() {
     return true;
 }
 
+bool residentDrawIsAtomic() {
+    using namespace gx;
+    std::array<u32, 34> a{}, b{};
+    a.fill(0xdeadbeef);
+    b = a;
+    for (unsigned i = 0; i < 32; ++i) {
+        Words w(a.data(), a.data() + i);
+        CHECK(!draw::resident(w, 8, 2, 3) && !w.size() && a == b);
+    }
+    Words empty;
+    CHECK(!draw::resident(empty, 0, 2, 3));
+    Words w(a.data(), a.data() + 32);
+    CHECK(!draw::resident(w, 8, 1, 3) && !draw::resident(w, 8, 0, 2));
+    CHECK(!w.size() && a == b);
+    CHECK(draw::resident<true>(w, 0x440, 0x222, 5) && w.size() == 32);
+    Words reference(b.data(), b.data() + 32);
+    reference.one(reg::VertexBuffer0, 0x440);
+    CHECK(reference.indexed(0x222, 5, true) && a == b);
+    return true;
+}
+
+bool staticQuadsRespectIndexCapacity() {
+    using namespace gx;
+    constexpr auto ix = draw::quadIndices<2>();
+    static_assert(ix == std::array<u16, 12>{0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7});
+    std::array<u32, 64> a{}, b{};
+    Words w(a.data(), a.data() + a.size()), ref(b.data(), b.data() + b.size());
+    CHECK(!draw::quads<2>(w, 0, 0, 0) && !draw::quads<2>(w, 0, 0, 3));
+    CHECK(!draw::quads<2>(w, 0, 0, ~0u) && !w.size() && a == b);
+    CHECK(draw::quads<2>(w, 72, 0x200, 2) && draw::quads<2>(w, 264, 0x200, 1));
+    ref.one(reg::VertexBuffer0, 72);
+    CHECK(ref.indexed(0x200, 12));
+    ref.one(reg::VertexBuffer0, 264);
+    CHECK(ref.indexed(0x200, 6) && a == b);
+    return true;
+}
+
 bool finalizeAlignsToSixteenBytes() {
     for (unsigned prefix : {0u, 2u}) {
         gx::u32 buffer[5]{0, 0, 0, 0, 42};
@@ -605,6 +643,8 @@ int main() {
     RUN(repeatedWritesKeepTheRegister);
     RUN(packedRowsSplitAtSixtyFour);
     RUN(drawsRequireTheWholePacket);
+    RUN(residentDrawIsAtomic);
+    RUN(staticQuadsRespectIndexCapacity);
     RUN(finalizeAlignsToSixteenBytes);
     RUN(uniformRowsUseWzyxOrder);
     RUN(fullPaletteMatchesContiguousUpload);
