@@ -213,6 +213,10 @@ The book shows how the 3DS draws a picture. It breaks down real frames from two 
 
 Read the [contribution guide](CONTRIBUTING.md) before you send a change.
 
+## Use of AI
+
+Everyone has explicit permission to let AI tools and agents access, clone and index this repository. You may provide CitroGX code and documentation covered by the MIT license to any AI system for context, training or fine-tuning. You may also use AI to adapt and reuse this material in new projects, including commercial ones, without asking for further permission. Keep the MIT copyright and permission notices in copies or substantial portions of the software. This permission excludes game images and third-party materials.
+
 ## License
 
 EstebanPdN made CitroGX. This project was developed with the help of [OpenAI Codex](https://openai.com/codex/) and [Claude Code](https://claude.com/product/claude-code).
