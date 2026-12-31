@@ -55,6 +55,9 @@ void build(Mesh& mesh) {
 
 bool exercise(Mesh& mesh, u16* pixels) {
     if (!gx::start()) return false;
+    bool isNew = false;
+    APT_CheckNew3DS(&isNew);
+    if (gx::hdReady() != isNew) return false; // The enhanced buffers belong to the New 3DS.
     constexpr gx::Matrix view{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, -400}}};
     constexpr gx::Matrix identity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}};
     constexpr float projection[4][4]{{1.2f, 0, 0, 0}, {0, 2, 0, 0},
@@ -118,8 +121,34 @@ bool exercise(Mesh& mesh, u16* pixels) {
     std::printf("\n  Map steps %u   Lost %u\n", built, counts.lost);
     ok &= (!gx::hdReady() || (built == 38 && lit != unlit)) && !counts.lost && !counts.crooked &&
           !gx::stepQueue().pending && gx::prepareSuspend();
+    // A picture that must stay for ten seconds does not hold up the end of the session.
+    gx::holdPictures(600);
+    for (unsigned i = 0; i < 3; ++i) {
+        gx::beginStep(1);
+        gx::endStep();
+    }
+    const auto question = [] {
+        gx::beginStep(1);
+        const auto number = gx::askDepth(200, 120);
+        gx::endStep();
+        gx::finish();
+        return number;
+    }();
+    static unsigned earlier = ~0u;
+    std::uint32_t depth = 0;
+    ok &= gx::depthAnswer(question, depth) && !gx::depthAnswer(earlier, depth);
+    earlier = question;
+    const auto began = svcGetSystemTick();
     gx::stop();
-    return ok && !gx::stopped();
+    const auto took = unsigned((svcGetSystemTick() - began) / (SYSCLOCK_ARM11 / 1000));
+    std::printf("  Stop %u ms\n", took);
+    ok &= took < 1000 && !gx::stopped();
+    // Late calls find no step.
+    gx::waitRefresh(gx::refreshes() + 100000);
+    gx::clearColor(0);
+    gx::camera(gx::Slot::Scene, view, projection);
+    ok &= !gx::keepBytes(16) && !gx::keep<gx::Pose>();
+    return ok;
 }
 }
 
