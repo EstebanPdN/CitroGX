@@ -40,6 +40,13 @@ static unsigned checkGbaComposite(void) {
     CGX_CHECK_PAINT(cgxGbaPlanLayer(pair, 1, 2, false, 0x82, 0, 16) == 1 && !pair[0].effect);
     CGX_CHECK_PAINT(cgxGbaPlanLayer(pair, 1, 34, false, 0x82, 0, 16) == 1);
     CGX_CHECK_PAINT(pair[0].effect == 2 && pair[0].evy == 16);
+    /* A fade also reaches a semi-transparent OBJ, except where it blends with a second target. */
+    CGX_CHECK_PAINT(cgxGbaPlanLayer(pair, 4, 63, true, 0x00ff, 0x1010, 16) == 1);
+    CGX_CHECK_PAINT(pair[0].effect == 3 && pair[0].evy == 16 && !pair[0].complement);
+    CGX_CHECK_PAINT(cgxGbaPlanLayer(pair, 4, 63, true, 0x20df, 0x0c04, 12) == 2);
+    CGX_CHECK_PAINT(pair[0].effect == 3 && pair[0].complement && pair[0].evy == 12);
+    CGX_CHECK_PAINT(pair[1].effect == 1 && !pair[1].complement && pair[1].eva == 4);
+    CGX_CHECK_PAINT(cgxGbaPlanLayer(pair, 4, 31, true, 0x20df, 0x0c04, 12) == 1 && !pair[0].effect);
     CgxPaint p = cgxGbaStencilClear();
     CGX_CHECK_PAINT(p.stencil && p.stencilFunc == 1 && !p.alphaTest && p.writeMask == 0);
     CGX_CHECK_PAINT(p.writeStencil == 255 && p.reference == 0 && p.passOp == 2);

@@ -119,6 +119,18 @@ void Painter::drawTo(const device::Target& t) {
     dropTexels();
 }
 
+// Return to the target of the open pass: a layer, a silhouette cell or the selected screen.
+void Painter::drawToPass() {
+    if (layer_) {
+        auto t = device::copyTarget(unsigned(Copy::Soft));
+        t.height = kSilhouetteSize;
+        t.color += (layer_ - 1) * kSilhouetteSize * kSilhouetteSize * 4;
+        drawTo(t);
+    } else {
+        drawTo(cellX_ < 0 ? device::screen(bottom_) : device::silhouettes());
+    }
+}
+
 // Draw to all pixels of a target.
 void Painter::into(const device::Target& t) {
     into(t, t.width, t.height);
@@ -199,26 +211,19 @@ const Entry* Painter::silhouette(const SilhouetteEntry& e) {
     if (small && cellX_ < 0) {
         std::copy(window_, window_ + 4, pictureWindow_), pictureScissor_ = scissor_;
     }
-    if (small != (cellX_ >= 0) || layer != layer_) {
-        layer_ = layer;
-        if (layer) {
-            auto target = device::copyTarget(unsigned(Copy::Soft));
-            target.height = kSilhouetteSize;
-            target.color += (layer - 1) * kSilhouetteSize * kSilhouetteSize * 4;
-            drawTo(target);
-        } else {
-            drawTo(small ? device::silhouettes() : device::screen());
-        }
+    const bool opened = cellX_ >= 0, moves = small != opened || layer != layer_;
+    layer_ = layer;
+    cellX_ = !small ? -1 : layer ? 0 : int(e.number & 1) * int(kSilhouetteSize);
+    if (moves) {
+        drawToPass();
     }
     if (small) {
-        cellX_ = layer ? 0 : int(e.number & 1) * int(kSilhouetteSize);
         cellY_ = layer ? 0 : int(e.number >> 1) * int(kSilhouetteSize);
         window(0, 0, float(kSilhouetteSize), float(kSilhouetteSize));
         ScissorEntry whole{};
         whole.width = whole.height = kSilhouetteSize;
         clip(whole);
-    } else if (cellX_ >= 0) {
-        cellX_ = -1;
+    } else if (opened) {
         window(pictureWindow_[0], pictureWindow_[1], pictureWindow_[2], pictureWindow_[3]);
         clip(pictureScissor_);
     }
@@ -454,7 +459,7 @@ void Painter::copy(const CopyEntry& c) {
     covers_[n] = cover(c.x, c.y, c.width, c.height);
     into(device::copyTarget(n));
     fill(s, kScreenCopy);
-    drawTo(cellX_ < 0 ? device::screen(bottom_) : device::silhouettes());
+    drawToPass();
     window(window_[0], window_[1], window_[2], window_[3]);
     clip(scissor_);
 }
@@ -507,23 +512,23 @@ Count Painter::paint(const Record& record, bool halfway, bool first, Words& out)
     if (record.drawsLower && !halfway) { // The screens share one buffer.
         start(record.lowerClear);
         all(device::kLowerWidth);
-        entries(record.lower);
-        if (!out.room(kFillRoom + kStartRoom)) {
-            count_.overflow = true;
-        } else {
-            endList(device::After::Lower);
-            if (record.keepsUpper) {
-                count_.words = unsigned(out.size());
-                return count_;
-            }
-            clear(record.clear);
-            view_ = half_ = back_ = kUnit;
-            moving_ = false;
-            vertexPart_ = 0;
-            ++stamp_, used_ = 0;
-            all(device::kScreenWidth);
-            entries(record.first);
+        entries(record.lower); // It leaves room for the end of this list.
+        endList(device::After::Lower);
+        if (!record.keepsUpper && !out.room(kFillRoom + kStartRoom)) {
+            // The shared target holds the lower picture. Do not send it to the upper LCD.
+            count_.overflow = count_.keepsUpper = true;
         }
+        if (record.keepsUpper || count_.keepsUpper) {
+            count_.words = unsigned(out.size());
+            return count_;
+        }
+        clear(record.clear);
+        view_ = half_ = back_ = kUnit;
+        moving_ = false;
+        vertexPart_ = 0;
+        ++stamp_, used_ = 0;
+        all(device::kScreenWidth);
+        entries(record.first);
     } else {
         // A paired step always replaces both pictures, even if no bottom draw was recorded.
         if (dual) {

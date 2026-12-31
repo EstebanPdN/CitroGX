@@ -81,7 +81,7 @@ void cgxSnesAudioStart(CgxSnesAudio* mix, const uint8_t* bank, uint8_t voices) {
             v->next = word(bank, mix->directory + 4 * v->instrument);
             v->loop = 0;
             v->gain = 0;
-            v->stage = v->manual ? Manual : Attack;
+            v->stage = Attack; // The ADSR phase. A manual gain does not use it.
             memset(v->pcm, 0, sizeof(v->pcm));
         }
     }
@@ -147,7 +147,7 @@ static void unpack(CgxSnesAudio* mix, Sources* src, unsigned index) {
         unsigned pair = src->bank[v->next++];
         for (int bit = 4; bit >= 0; bit -= 4) {
             int nibble = (int)(((pair >> bit) & 15) ^ 8) - 8;
-            int delta = shift < 13 ? (nibble * scale) >> 1 : (nibble < 0 ? -4096 : 0);
+            int delta = shift < 13 ? (nibble * scale) >> 1 : (nibble < 0 ? -2048 : 0);
             int next = delta + ((a * ca) >> 6) + ((b * cb) >> 4);
             b = a;
             *dst++ = a = signed15(limit(next));
@@ -168,7 +168,8 @@ static inline int filtered(const CgxSnesVoice* v, const Sources* src) {
     return limit((int16_t)partial + ((s[3] * k[3]) >> 10)) >> 1;
 }
 
-// Manual ramps wrap to zero on overflow. Release runs every sample.
+// Manual ramps stop at both ends of the range. Release runs every sample.
+// A patch applies at once, so a note can change between ADSR and a manual gain.
 static inline unsigned level(CgxSnesVoice* v) {
     int g = v->gain;
     if (v->stage >= Release) {
@@ -177,27 +178,31 @@ static inline unsigned level(CgxSnesVoice* v) {
     if (v->manual && v->constant) {
         return v->gain = v->level;
     }
-    unsigned period = v->period[v->stage];
+    const unsigned stage = v->manual ? Manual : v->stage;
+    unsigned period = v->period[stage];
     if (!period || ++v->elapsed < period) {
         return g;
     }
     v->elapsed = 0;
-    if (v->stage == Attack) {
+    if (stage == Attack) {
         g += period == 1 ? 1024 : 32;
         if (g >= 2016) {
             v->stage = Decay;
         }
         return v->gain = g > 2047 ? 2047 : g;
     }
-    if (v->stage != Manual || v->curve == 1) {
+    if (stage != Manual || v->curve == 1) {
         g -= (g + 255) >> 8;
-        if (v->stage == Decay && g < v->threshold) {
+        if (stage == Decay && g < v->threshold) {
             v->stage = Sustain;
         }
     } else {
         g += !v->curve ? -32 : (v->curve == 3 && g >= 1536 ? 8 : 32);
     }
-    return v->gain = (unsigned)g <= 2047 ? g : 0;
+    if (v->stage == Attack && (g < 0 || g > 2047)) {
+        v->stage = Decay; // A manual gain also ends the attack at a limit.
+    }
+    return v->gain = g < 0 ? 0 : g > 2047 ? 2047 : g;
 }
 
 typedef struct {

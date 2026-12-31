@@ -319,7 +319,7 @@ QuadList::Segment QuadList::split() {
     Words w(buffer_ + offset_, buffer_ + limit_);
     w.one(reg::PictureFlush, 1);
     w.one(reg::PictureInvalidate, 1);
-    w.finish();
+    w.finish(offset_); // Align the end of the segment, and with it the start of the next one.
     offset_ += w.size();
     Segment part{buffer_ + start_, offset_ - start_};
     start_ = offset_;

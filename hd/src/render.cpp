@@ -1141,6 +1141,7 @@ bool drawn(unsigned step) {
     if (int(gBuilt - step) <= 0) return false;
     const unsigned back = gStep - step;
     if (back > gStepSlots || (back == gStepSlots && gInStep)) return true; // Its memory is in use again
+    if (back > gStep) return true; // lastUse() before the first step of a session. No list uses anything
     const Record& r = gRecords[stepSlot(step)];
     return int(device::listsDone() - (r.firstPicture + r.pictures)) >= 0;
 }

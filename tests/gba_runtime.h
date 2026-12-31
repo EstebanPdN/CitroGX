@@ -124,12 +124,18 @@ static unsigned checkGbaGeometry(void) {
     oam[2] = 7;
     CgxGbaObject obj;
     REQUIRE_GBA(cgxGbaReadObject(oam, 0, 240, 160, false, &obj));
-    REQUIRE_GBA(cgxGbaSpriteSample(&obj, true, 9, 10, &sample) && sample.tile == 12);
+    REQUIRE_GBA(cgxGbaSpriteSample(&obj, true, 9, 10, &sample) && sample.tile == 13);
     REQUIRE_GBA(cgxGbaSpriteSample(&obj, false, 9, 10, &sample) && sample.tile == 40);
     obj.affine = true;
     obj.pa = obj.pd = 0;
-    REQUIRE_GBA(cgxGbaSpriteSample(&obj, true, 0, 0, &sample) && sample.tile == 12);
+    REQUIRE_GBA(cgxGbaSpriteSample(&obj, true, 0, 0, &sample) && sample.tile == 13);
     REQUIRE_GBA(!cgxGbaSpriteSample(&obj, true, 16, 0, &sample));
+    /* The last tiles continue at the first ones. */
+    oam[1] = 0xc000;
+    oam[2] = 1022;
+    REQUIRE_GBA(cgxGbaReadObject(oam, 0, 240, 160, false, &obj) && obj.width == 64);
+    REQUIRE_GBA(cgxGbaSpriteSample(&obj, true, 63, 31, &sample) && sample.tile == 60);
+    REQUIRE_GBA(cgxGbaSpriteSample(&obj, true, 0, 0, &sample) && sample.tile == 1022);
     CgxVertex quad[4];
     CgxRect rect = {0, 0, 8, 8};
     REQUIRE_GBA(cgxGbaTileQuad(quad, 63, 64, true, false, rect, 16, 16, 0));

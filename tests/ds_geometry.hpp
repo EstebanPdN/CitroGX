@@ -14,6 +14,7 @@ inline bool checkDsGeometry() {
     static_assert(opaque.faces() == ds::Faces::Both && opaque.alpha8() == 255);
     static_assert(opaque.depthWrite(false) && !opaque.depthWrite(true));
     static_assert(!ds::Polygon{15u << 16}.depthWrite(false));
+    static_assert(ds::Polygon{0xc0}.depthWrite(false) && !ds::Polygon{0xc0}.depthWrite(true));
     constexpr ds::TextureParameters tex{(2u << 30) | (6u << 26) | (3u << 23) | (2u << 20) | 0xd0000u};
     static_assert(tex.width() == 32 && tex.height() == 64 && tex.fractionalAlpha());
     static_assert(tex.coordinates() == ds::Coordinates::Normal);

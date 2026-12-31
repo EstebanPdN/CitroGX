@@ -116,7 +116,8 @@ struct ColorPort {
 struct ObjectPort {
     std::uint16_t byte{};
     constexpr void write(VideoMemory mem, std::uint8_t value) {
-        auto& out = mem.oam[(byte & 1023) % 544];
+        // The high table has 32 bytes. They repeat from 0x220 to 0x3ff.
+        auto& out = mem.oam[byte & 512 ? 512 + (byte & 31) : byte & 511];
         mem.changed.oam |= out != value;
         out = value;
         byte = (byte + 1) & 1023;

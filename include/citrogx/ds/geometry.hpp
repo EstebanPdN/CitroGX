@@ -28,7 +28,8 @@ struct Polygon {
     constexpr unsigned alpha8() const { return alpha() * 255 / 31; }
     constexpr unsigned id() const { return (bits >> 24) & 63; }
     constexpr bool depthWrite(bool fractionalTexture) const {
-        return translucentDepth() || (!fractionalTexture && alpha() == 31);
+        // A wireframe has opaque edges, although its alpha field is zero.
+        return translucentDepth() || (!fractionalTexture && (alpha() == 31 || !alpha()));
     }
 };
 

@@ -70,7 +70,8 @@ static_assert(wall.pixel == hand::pixels(hand::Opaque, hand::Opaque, {hand::Near
 static_assert(wall.colors.fog[0] == 0x34 && wall.colors.fog[1] == 0x56 && wall.colors.fog[2] == 0x78);
 static_assert(wall.look->stage[1].combiner == 4 && wall.look->stage[1].operand == 0x200);
 static_assert(solid.look->unit[0] == hw::U_None && solid.pixel == wall.pixel);
-static_assert(mask.pixel.depth == wall.pixel.depth && mask.look->stage[0].combiner == 0x00010001);
+static_assert(mask.pixel.depth == wall.pixel.depth && mask.look->stage[0].combiner == 0x00000001);
+static_assert((mask.look->stage[0].source >> 16 & 15) == 3); // Its alpha comes from the texture alone.
 static_assert(mask.pixel.alphaTest == hw::alphaWord(hw::Compare::Greater, 0));
 static_assert(sky.pixel.depth == (hw::kWriteColor | hw::kWriteAlpha));
 
@@ -83,7 +84,8 @@ constexpr bool sprites() {
                 s.pixel.blend != hw::blendWord(F::ConstantAlpha, dst, F::One, F::Zero) ||
                 s.pixel.depth !=
                     hw::depthWord(hw::Compare::Greater, hw::kWriteColor | hw::kWriteAlpha) ||
-                s.look->stage[0].combiner != (style == Style::Stencil ? 0x00010000u : 0x00010001u)) {
+                s.look->stage[0].combiner != (style == Style::Stencil ? 0u : 1u) ||
+                (s.look->stage[0].source >> 16 & 15) != 3) {
                 return false;
             }
         }

@@ -341,7 +341,7 @@ void work(void*) {
             LightLock_Lock(&gStatsLock);
             gStats = stats;
             LightLock_Unlock(&gStatsLock);
-            const bool last = part + 1 == r.pictures;
+            const bool last = part + 1 == r.pictures, upper = !r.keepsUpper && !gCount.keepsUpper;
             if (slowly) {
                 drawSlowly(picture);
                 painter.notes = nullptr;
@@ -349,7 +349,8 @@ void work(void*) {
                 gCostPictures = gCostPictures - 1;
             } else {
                 device::submit(picture, gVideo->loads(), gVideo->loadCount(), gCount.part, gCount.parts,
-                               r.firstQuestion, last ? r.questions : 0, buildMs, !last, !r.keepsUpper && !r.offscreen);
+                               r.firstQuestion, last && upper ? r.questions : 0, buildMs, !last,
+                               upper && !r.offscreen);
             }
         }
         gBuilt = n + 1;
@@ -1397,7 +1398,8 @@ const native::Image* silhouettes() {
 
 unsigned askDepth(float x, float y) {
     Record& r = record();
-    if (!gInStep || lowerPass() || !std::isfinite(x) || !std::isfinite(y) || r.questions == kMostDepths) {
+    if (!gInStep || lowerPass() || r.keepsUpper || !std::isfinite(x) || !std::isfinite(y) ||
+        r.questions == kMostDepths) {
         return ~0u;
     }
     const unsigned column = unsigned(std::clamp(x, 0.f, float(screenWidth() - 1))),
@@ -1440,6 +1442,9 @@ bool drawn(unsigned step) {
     if (back > kSteps || (back == kSteps && gInStep)) {
         return true; // A later step has reused the record.
     }
+    if (back > gStep) {
+        return true; // lastUse() before the first step of a session. No list uses anything.
+    }
     const Record& r = gRecords[step % kSteps];
     return int(device::listsDone() - (r.firstPicture + r.pictures)) >= 0;
 }
@@ -1475,14 +1480,18 @@ void clearColor(std::uint32_t rgba) {
 void* mark() {
     // Do not merge new quads into a batch before the mark.
     gQuadEntry = nullptr;
-    return record().end();
+    auto* m = keep<Record::Mark>();
+    if (m) {
+        *m = record().mark();
+    }
+    return m;
 }
 void rewind(void* mark) {
     if (!mark) {
         return;
     }
     ++gEyes;
-    record().cut(static_cast<Entry**>(mark));
+    record().rewind(*static_cast<const Record::Mark*>(mark));
     gQuadEntry = nullptr;
     gCopies = 0;
     gBottom = gInSilhouette = false;

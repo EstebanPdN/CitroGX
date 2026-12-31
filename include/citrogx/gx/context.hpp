@@ -615,16 +615,40 @@ public:
             return false;
         }
         const auto& t = s.tev[i];
-        if (!t.cclamp || !t.aclamp || t.cop || t.cbias || t.cscale || t.cout || t.aop || t.abias ||
-            t.ascale || t.aout || t.tex_swap || t.ras_swap || t.ind_stage != 255) {
+        const Color rgb = colorId(t.material);
+        const Alpha opacity = alphaId(t.material);
+        const bool scales = rgb == Color::DoubleTextureScaleAdd;
+        if (!t.cclamp || !t.aclamp || t.cop || t.cbias || t.cscale > unsigned(scales) || t.cout || t.aop ||
+            t.abias || t.ascale || t.aout || t.tex_swap || t.ras_swap || t.ind_stage != 255) {
             return false;
+        }
+        // Four previous inputs give twice that value in GX. The preset is for a stage without inputs.
+        if (rgb == Color::Initial || opacity == Alpha::Initial) {
+            return false;
+        }
+        // One constant is both factor and addend, so register 0 must hold the same value.
+        for (unsigned k = 0; k < 4; ++k) {
+            if ((k < 3 ? rgb == Color::TextureScaleBias : opacity == Alpha::TextureScaleBias) &&
+                s.reg[1][k] != int((literal >> 8 * k) & 255)) {
+                return false;
+            }
+        }
+        // Channels 0 to 5 are the vertex colors. GX_COLOR_ZERO and GX_COLOR_NULL give zero.
+        if (t.chan == 7 || t.chan == 8 || (t.chan > 8 && t.chan != 255)) {
+            return false; // The bump channels come from an indirect texture.
         }
         for (unsigned k = 0; k < 4; ++k) {
             if (s.swap[0][k] != k) {
                 return false;
             }
         }
-        return materialStage(out, t.material, unit, t.chan != 255, literal);
+        if (!materialStage(out, t.material, unit, t.chan < 6, literal)) {
+            return false;
+        }
+        if (scales) {
+            out.scale = (out.scale & ~3u) | t.cscale;
+        }
+        return true;
     }
     AlphaRoute raster(native::PixelState& out) const {
         const auto route =

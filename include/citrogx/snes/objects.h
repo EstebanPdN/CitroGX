@@ -93,7 +93,8 @@ static inline CgxSnesObjectTile cgxSnesObjectTile(CgxSnesObject obj, unsigned co
     const bool h = (a & 0x4000) != 0, v = (a & 0x8000) != 0;
     const unsigned tileX = h ? width / 8 - 1 - column : column;
     const unsigned tileY = v ? (height - 1 - row) / 8 : row / 8;
-    const unsigned tile = (a & 0xf0) + tileY * 16 + ((a + tileX) & 15);
+    // Rows and columns repeat inside the table of 16 x 16 tiles.
+    const unsigned tile = ((a + tileY * 16) & 0xf0) + ((a + tileX) & 15);
     const unsigned bank = (a & 256) ? bank1 : bank0;
     const unsigned palette = (a >> 9) & 7;
     const unsigned priority = (a >> 12) & 3;

@@ -44,6 +44,7 @@ unsigned crookedImages(); // Number of unaligned image references.
 struct Count {
     unsigned draws{}, triangles{}, culled{}, words{};
     bool overflow{};
+    bool keepsUpper{}; // The lower screen left no room. The upper LCD keeps its picture.
     unsigned parts{}; // Command lists in this frame.
     device::Part part[device::kMostParts]{};
 };
@@ -86,6 +87,7 @@ private:
     void endList(device::After after, const ReadEntry* read = nullptr);
     void target(const device::Target& t);
     void drawTo(const device::Target& t);
+    void drawToPass();
     void into(const device::Target& t);
     void into(const device::Target& t, unsigned width, unsigned height);
     void fill(const Surface& s, Quads which = kWholeTarget);

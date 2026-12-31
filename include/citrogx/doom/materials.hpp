@@ -92,8 +92,9 @@ constexpr const native::Look* screenLook(ScreenMode mode, bool tint) {
 
 inline constexpr auto kWorldSolid = look({{kVertex, kVertex}, kFog});
 inline constexpr auto kWorldTexture = look({{kLit, kVertex}, kFog});
-inline constexpr auto kWorldMask = look({{kLit, kLit}, kFog});
-inline constexpr auto kWorldStencil = look({{kVertex, kLit}, kFog});
+// The alpha test must see the texture alone. Vertex alpha is zero where the fog is complete.
+inline constexpr auto kWorldMask = look({{kLit, keep(Image0)}, kFog});
+inline constexpr auto kWorldStencil = look({{kVertex, keep(Image0)}, kFog});
 
 constexpr void setRgb(Surface& s, std::uint32_t color) {
     s.colors.fog[0] = std::uint8_t(color);

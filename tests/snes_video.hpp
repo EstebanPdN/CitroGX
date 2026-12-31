@@ -107,7 +107,13 @@ inline bool video() {
     ObjectPort op{543};
     op.write(mem, 6);
     op.write(mem, 5);
-    if (oam[543] != 6 || oam[0] != 5) {
+    if (oam[543] != 6 || oam[512] != 5 || oam[0] == 5) {
+        return false;
+    }
+    op.byte = 1023;
+    op.write(mem, 9);
+    op.write(mem, 8);
+    if (oam[543] != 9 || oam[0] != 8 || op.byte != 1) {
         return false;
     }
     ScrollLatch latch{};

@@ -31,11 +31,15 @@ constexpr bool checkStage() {
 static_assert(checkStage());
 ```
 
-The five output words are source, operand, combiner, color and scale in TEXENV register order. A failed lookup leaves the output unchanged. Units 0, 1 and 2 select images. Unit 3 (`fixedUnit`) reads the stage constant. Passing `false` for the raster argument substitutes that same constant for the vertex color.
+The five output words are source, operand, combiner, color and scale in TEXENV register order. A failed lookup leaves the output unchanged. Units 0, 1 and 2 select images. Unit 3 (`fixedUnit`) reads the stage constant. Passing `false` for the raster argument means that the stage has no vertex color. GX then reads zero, and `RasterToWhite` selects the texture alone.
 
 The bank combines 14 color expressions, 10 opacity expressions, four texture choices and two raster choices at compile time. It includes modulation, decals, interpolation, direct inputs, addition and fixed-factor multiply-add. For an explicit constant, pass the fifth argument in `0xAABBGGRR` order. Only the channels selected by `usesColorConstant` and `usesAlphaConstant` use this argument. The white interpolation presets and the additive RGB preset set RGB to white independently.
 
-The identifier describes inputs only. Validate bias, scale, output register, channel swaps and indirect operations in the producer before selecting a preset. `TextureScaleBias` uses the same constant for the factor and the addend. `DoubleTextureScaleAdd` doubles the sum of a scaled texture and the previous color. These presets cannot reproduce independent constants in a single stage. Check the hardware's read limits when combining several stages and ensure that a previous value exists wherever a preset uses one.
+The identifier describes inputs only. Validate bias, scale, output register, channel swaps and indirect operations in the producer before selecting a preset. `TextureScaleBias` uses the same constant for the factor and the addend. `DoubleTextureScaleAdd` doubles the sum of a scaled texture and the previous color. These presets cannot reproduce independent constants in a single stage. `Initial` marks a stage without inputs.
+
+`Context::stage` makes these checks for you. It takes the scale of the stage, so the sum of a scaled texture and the previous color works with a scale of 1 or 2. It returns false if register 0 and the constant differ for `TextureScaleBias`, for the bump channels, and for a stage whose four inputs are the previous value. `GX_COLOR_ZERO` and `GX_COLOR_NULL` read zero.
+
+ Check the hardware's read limits when combining several stages and ensure that a previous value exists wherever a preset uses one.
 
 ## Bind the raster state
 

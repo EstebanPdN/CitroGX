@@ -132,6 +132,46 @@ inline bool gxContextContract() {
         !c.GXSetTevColorOp(0, 0, 0, 0, true, 0)) {
         return false;
     }
+    // Only a vertex color can replace the raster input. Zero and null channels read a zero constant.
+    for (unsigned channel = 0; channel < 256; ++channel) {
+        const bool vertex = channel < 6, zero = channel == 6 || channel == 255;
+        if (!c.GXSetTevOrder(0, 0, 0, uint8_t(channel)) || c.stage(material, 0, 0, 0) != (vertex || zero) ||
+            (vertex && material.source != 0x00030003) ||
+            (zero && (material.source != 0x0ee30ee3 || material.color))) {
+            return false;
+        }
+    }
+    // Without a vertex color the blend operation gives the texture, not white.
+    if (!c.GXSetTevOp(0, 2) || !c.stage(material, 0, 0, 0) || material.source != 0x0ee30333 ||
+        (material.combiner & 0xffff) || material.color) {
+        return false;
+    }
+    // The scale of the stage applies to texture times constant plus the previous value.
+    if (!c.GXSetTevColorIn(0, 15, 8, 14, 0) || !c.GXSetTevAlphaIn(0, 7, 7, 7, 0)) {
+        return false;
+    }
+    for (unsigned scale = 0; scale < 4; ++scale) {
+        if (!c.GXSetTevColorOp(0, 0, 0, uint8_t(scale), true, 0) ||
+            c.stage(material, 0, 0, 0x123456) != (scale < 2) || material.color != 0x123456 ||
+            material.scale != (scale ? 1u : 0u)) {
+            return false;
+        }
+    }
+    // One constant cannot hold a factor and a different addend.
+    const int16_t addend[4]{0x56, 0x34, 0x12, 0x78}, other[4]{0x56, 0x34, 0x13, 0x78};
+    if (!c.GXSetTevColorOp(0, 0, 0, 0, true, 0) || !c.GXSetTevColorIn(0, 15, 8, 14, 2) ||
+        !c.GXSetTevAlphaIn(0, 7, 4, 6, 1) || !c.GXSetTevColorS10(1, addend) ||
+        !c.stage(material, 0, 0, 0x78123456) || material.color != 0x78123456 ||
+        c.stage(material, 0, 0, 0x79123456) || !c.GXSetTevColorS10(1, other) ||
+        c.stage(material, 0, 0, 0x78123456)) {
+        return false;
+    }
+    // Four previous inputs double that value. A stage without inputs is not a pass-through.
+    if (!c.GXSetTevColorIn(0, 0, 0, 0, 0) || c.stage(material, 0, 0, 0) || !c.GXSetTevOp(0, 0) ||
+        !c.GXSetTevAlphaIn(0, 0, 0, 0, 0) || c.stage(material, 0, 0, 0) || !c.GXSetTevOp(0, 0) ||
+        !c.GXSetTevOrder(0, 0, 0, 4) || !c.stage(material, 0, 0, 0)) {
+        return false;
+    }
     c.GXSetAlphaCompare(4, 128, 0, 7, 0);
     c.GXSetBlendMode(1, 4, 5, 0);
     c.GXSetColorUpdate(true);

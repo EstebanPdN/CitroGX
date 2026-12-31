@@ -69,6 +69,77 @@ static bool envelope(uint8_t* bank) {
     return cgxSnesAudioRender(&mix, bank, NULL, samples, 1, NULL) && samples[0] == -8124;
 }
 
+static bool gains(uint8_t* bank) {
+    // GAIN modes: linear down, exponential down, linear up and bent up, each at the largest rate.
+    static const struct {
+        uint8_t gain;
+        int first, last;
+    } ramps[] = {{0x9f, 2015, 0}, {0xbf, 2039, 0}, {0xdf, 32, 2047}, {0xff, 32, 2047}};
+    int16_t samples[2];
+    for (unsigned i = 0; i < 4; ++i) {
+        CgxSnesAudio mix;
+        cgxSnesAudioInit(&mix);
+        cgxSnesAudioRoute(&mix, 0, 1);
+        CgxSnesVoice* v = &mix.voice[0];
+        cgxSnesAudioPatch(v, 0, 0, 0, ramps[i].gain);
+        cgxSnesAudioStart(&mix, bank, 1);
+        v->gain = i < 2 ? 2047 : 0;
+        int previous = v->gain;
+        for (unsigned frame = 0; frame < 3000; ++frame) {
+            cgxSnesAudioRender(&mix, bank, NULL, samples, 1, NULL);
+            if ((!frame && v->gain != ramps[i].first) || (i < 2 ? v->gain > previous : v->gain < previous)) {
+                return false; // A ramp never turns round.
+            }
+            previous = v->gain;
+        }
+        if (previous != ramps[i].last) {
+            return false;
+        }
+    }
+    // A voice in its sustain phase follows a new gain, and the next envelope continues from there.
+    CgxSnesAudio mix;
+    cgxSnesAudioInit(&mix);
+    cgxSnesAudioRoute(&mix, 0, 1);
+    CgxSnesVoice* v = &mix.voice[0];
+    cgxSnesAudioPatch(v, 0, 0x8f, 0xe0, 0);
+    cgxSnesAudioStart(&mix, bank, 1);
+    for (unsigned frame = 0; frame < 200; ++frame) {
+        cgxSnesAudioRender(&mix, bank, NULL, samples, 1, NULL);
+    }
+    if (v->gain < 1700) {
+        return false;
+    }
+    cgxSnesAudioPatch(v, 0, 0, 0xe0, 0x9f);
+    for (unsigned frame = 0; frame < 32; ++frame) {
+        cgxSnesAudioRender(&mix, bank, NULL, samples, 1, NULL);
+    }
+    const int low = v->gain;
+    cgxSnesAudioPatch(v, 0, 0x8f, 0xff, 0x9f);
+    cgxSnesAudioRender(&mix, bank, NULL, samples, 1, NULL);
+    if (low < 600 || low > 1100 || v->gain != low - ((low + 255) >> 8)) {
+        return false;
+    }
+    // Shift values 13 to 15 are not valid. The decoder gives -2,048 or 0.
+    memset(bank, 0, 64);
+    put(bank, 0, 16);
+    put(bank, 2, 16);
+    bank[16] = 0xd3;
+    memset(bank + 17, 0x87, 8);
+    cgxSnesAudioInit(&mix);
+    v = &mix.voice[0];
+    cgxSnesAudioPatch(v, 0, 0, 0, 127);
+    cgxSnesAudioPitch(v, 16383);
+    cgxSnesAudioStart(&mix, bank, 1);
+    int16_t output[2 * 64];
+    cgxSnesAudioRender(&mix, bank, NULL, output, 64, NULL);
+    for (unsigned i = 3; i < 19; ++i) {
+        if (v->pcm[i] != (i & 1 ? -2048 : 0)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool echo(uint8_t* bank) {
     CgxSnesAudio mix;
     cgxSnesAudioInit(&mix);
@@ -140,7 +211,7 @@ bool checkSnesAudio(void) {
         return false;
     }
     uint8_t* copy = memory + CgxSnesBankBytes;
-    bool ok = brr(memory, false) && brr(memory, true) && envelope(memory) && echo(memory) &&
+    bool ok = brr(memory, false) && brr(memory, true) && envelope(memory) && gains(memory) && echo(memory) &&
               partition(memory, copy, false) && partition(memory, copy, true);
     free(memory);
     return ok;

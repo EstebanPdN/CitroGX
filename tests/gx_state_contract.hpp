@@ -20,7 +20,7 @@ constexpr bool materials(unsigned unit, bool raster) {
                                 t + 0xff0,
                                 t * 0x101 + r * 16,
                                 t * 0x101 + 0xf0,
-                                14 + r * 16 + t * 256,
+                                raster ? 14 + r * 16 + t * 256 : t * 0x111, // Zero mixed with white
                                 0xfe + t * 256,
                                 t * 0x111,
                                 r * 0x111,
@@ -43,11 +43,13 @@ constexpr bool materials(unsigned unit, bool raster) {
             if (!gx::materialStage(got, key, unit, raster, 0x89563412u)) {
                 return false;
             }
-            const unsigned rgb = c >= 11 ? 0x563412u : (c == 5 || c == 6 || c == 10) ? 0xffffffu : 0;
+            const unsigned rgb = c >= 11 ? 0x563412u
+                                 : ((c == 5 && raster) || c == 6 || c == 10) ? 0xffffffu : 0;
             const unsigned opacity = a == 6 || a == 7 ? 0x89000000u : 0;
             const unsigned operand = c == 3 || c == 4 ? 0x200u : c == 13 ? 0x20u : 0;
             const gx::MaterialStage expected{rgbSources[c] | (alphaSources[a] << 16), operand,
-                                             rgbOp[c] | (alphaOp[a] << 16), rgb | opacity,
+                                             (c == 5 && !raster ? 0 : rgbOp[c]) | (alphaOp[a] << 16),
+                                             rgb | opacity,
                                              c == 12 ? 1u : 0u};
             if (got != expected) {
                 return false;

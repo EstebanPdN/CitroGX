@@ -197,6 +197,7 @@ static inline unsigned cgxGbaPlanLayer(CgxGbaBlend out[2], unsigned layer, uint8
     const bool special = (window & 0x20u) != 0;
     const bool force = layer == 4 && semiTransparent;
     const unsigned effect = (control >> 6) & 3u;
+    const bool bright = special && first && effect >= CGX_GBA_FX_BRIGHTEN;
     fx.secondTarget = (control & (0x100u << layer)) != 0;
     if (special && (control & 0x3f00u) && (force || (first && effect == CGX_GBA_FX_ALPHA))) {
         fx.effect = CGX_GBA_FX_ALPHA;
@@ -205,11 +206,13 @@ static inline unsigned cgxGbaPlanLayer(CgxGbaBlend out[2], unsigned layer, uint8
         const unsigned index = fx.secondTarget ? 0 : 1;
         out[index] = fx;
         fx.complement = true;
-        fx.effect = CGX_GBA_FX_NONE;
+        /* A semi-transparent OBJ keeps its brightness effect where it covers no second target. */
+        fx.effect = bright ? effect : CGX_GBA_FX_NONE;
+        fx.evy = bright ? brightness & 31u : 0;
         out[1 - index] = fx;
         return 2;
     }
-    if (special && first && !force && effect >= CGX_GBA_FX_BRIGHTEN) {
+    if (bright) {
         fx.effect = effect;
         fx.evy = brightness & 31u;
     }

@@ -20,6 +20,15 @@ bool checkSnesObjects(void) {
         t.address != 0x4300 || t.depth != 0xe400 || t.row != 0) {
         return false;
     }
+    // The rows of the table wrap inside each bank, like the columns.
+    for (unsigned bank = 0; bank < 2; ++bank) {
+        CgxSnesObject last = obj;
+        last.attr = 0xf0 | bank << 8;
+        t = cgxSnesObjectTile(last, 1, 8, 16, 16, 0, 0x1000);
+        if (t.address != bank * 0x1000u + 16) {
+            return false;
+        }
+    }
     CgxSnesLineBudget b = cgxSnesLineBudget(false);
     if (cgxSnesObjectColumns(&b, -8, 0, 8, 8, 0, 256) != 0 || b.objects != 32 ||
         cgxSnesObjectColumns(&b, -7, 8, 8, 8, 0, 256) != 0 || b.columns != 34) {
@@ -60,7 +69,8 @@ bool checkSnesRows(void) {
         for (unsigned inside = 0; inside < 2; ++inside) {
             unsigned clip = (mode & 4) ? 1u + inside : 0;
             unsigned prevent = (mode & 8) ? 1u + inside : 0;
-            if (cgxSnesComposition(mode & 1, mode & 2, clip, prevent, inside, false) != mode ||
+            unsigned expected = mode & 4 ? mode & ~2u : mode; // No half with a black main screen.
+            if (cgxSnesComposition(mode & 1, mode & 2, clip, prevent, inside, false) != expected ||
                 cgxSnesComposition(mode & 1, mode & 2, clip, prevent, inside, true) != 12) {
                 return false;
             }

@@ -221,10 +221,11 @@ public:
         return true;
     }
 
-    // Reserve up to four words to align the list length to 16 bytes.
-    void finish() {
+    // Reserve up to four words to align the list length to 16 bytes. If this writer starts in the
+    // middle of a list, pass the number of words before it. That number must be even.
+    void finish(std::size_t prefixWords = 0) {
         one(reg::Finalize, 0x12345678);
-        if (size() & 3) {
+        if ((prefixWords + size()) & 3) {
             one(reg::Finalize, 0x12345678);
         }
     }

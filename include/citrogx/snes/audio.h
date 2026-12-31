@@ -74,7 +74,7 @@ void cgxSnesAudioInit(CgxSnesAudio* audio);
 void cgxSnesAudioPitch(CgxSnesVoice* voice, uint16_t step);
 // Native ADSR1, ADSR2 and GAIN fields. ADSR1 bit 7 selects ADSR.
 // In gain mode, bit 7 of gain selects a ramp instead of a constant level.
-// A ramp that exceeds the 11-bit range returns to zero.
+// A ramp stops at zero or at 2,047. A patch applies at once to a voice that plays.
 void cgxSnesAudioPatch(CgxSnesVoice* voice, uint8_t instrument, uint8_t attackDecay,
                        uint8_t sustain, uint8_t gain);
 // Start restarts the selected sources and envelopes immediately. It retains

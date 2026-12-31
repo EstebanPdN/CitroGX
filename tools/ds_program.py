@@ -67,7 +67,7 @@ def vertex_upload(instructions, descriptors, *, colour=True):
     add(0x25e, last, mask=1)
     add(0x04f, len(outputs), *outputs, *([0x1f1f1f1f] * (7 - len(outputs))), increment=True)
     add(0x064, 1)
-    add(0x06f, 0x103 if colour else 3)
+    add(0x06f, 0x103 if colour else 0x101)  # Clocks of position, colour and coordinate 0.
     add(0x229, 0, mask=10)
     add(0x252, 0)
     add(0x254, 0)

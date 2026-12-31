@@ -80,22 +80,22 @@ bool rewindPreservesStorageAndReplacesTail() {
     alignas(32) std::uint8_t memory[256]{};
     gx::Record record;
     record.place(memory, sizeof memory);
-    auto* start = record.end();
+    const auto start = record.mark();
     auto* camera = record.add<gx::CameraEntry>(gx::Kind::Camera);
     CHECK(camera && record.first == camera && camera->kind == gx::Kind::Camera);
-    auto* mark = record.end();
+    const auto mark = record.mark();
     auto* draw = record.add<gx::BatchEntry>(gx::Kind::Batch);
     CHECK(draw && camera->next == draw && !record.isLast(camera));
     draw->vertices = record.vertexBytes(3 * sizeof(gx::PlainVertex));
     CHECK(draw->vertices && record.isLast(draw));
     const auto used = record.recordSize();
-    record.cut(mark);
+    record.rewind(mark);
     CHECK(record.recordSize() == used && record.vertexSize() == 64);
     CHECK(record.isLast(camera) && !camera->next);
     auto* copy = record.add<gx::CopyEntry>(gx::Kind::Copy);
     CHECK(copy && camera->next == copy && !copy->next && record.isLast(copy));
-    record.cut(start);
-    CHECK(!record.first && record.end() == start);
+    record.rewind(start);
+    CHECK(!record.first && record.mark().last == &record.first);
     return true;
 }
 
@@ -110,7 +110,7 @@ bool fullRecordKeepsLastDrawUntilReset() {
     record.clear = 0xff;
     record.questions = 1;
     record.empty();
-    CHECK(!record.first && record.end() == &record.first);
+    CHECK(!record.first && record.mark().last == &record.first);
     CHECK(!record.lost && !record.clear && !record.questions);
     CHECK(!record.recordSize() && !record.vertexSize());
     CHECK(record.vertexBytes(sizeof memory) == memory);
@@ -470,6 +470,14 @@ bool finalizeAlignsToSixteenBytes() {
         for (unsigned i = prefix; i < 4; i += 2) {
             CHECK(buffer[i] == 0x12345678 && buffer[i + 1] == 0x000f0010);
         }
+    }
+    // A list in parts counts the words before the writer.
+    for (std::size_t before : {0u, 2u, 4u, 102u}) {
+        gx::u32 buffer[8]{};
+        gx::Words words(buffer, buffer + 8);
+        words.one(0x111, 1);
+        words.finish(before);
+        CHECK((before + words.size()) % 4 == 0 && words.size() == (before & 2 ? 6u : 4u));
     }
     return true;
 }

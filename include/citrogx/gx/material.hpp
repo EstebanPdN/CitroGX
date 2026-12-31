@@ -211,9 +211,11 @@ struct UnitStages {
         for (unsigned r = 0; r < 2; ++r) {
             const auto channel = r ? hand::Raster : hand::Fixed;
             for (unsigned c = 0; c < unsigned(Color::Count); ++c) {
-                const auto rgb = colorHalf(Color(c), tex, channel);
-                const auto white = Color(c) == Color::AddTexture || Color(c) == Color::RasterToWhite ||
-                                   Color(c) == Color::PreviousToWhite;
+                // Without a vertex color the raster input is zero, so this mix gives the texture.
+                const bool bare = !r && Color(c) == Color::RasterToWhite;
+                const auto rgb = bare ? hand::keep(tex) : colorHalf(Color(c), tex, channel);
+                const auto white = !bare && (Color(c) == Color::AddTexture || Color(c) == Color::RasterToWhite ||
+                                             Color(c) == Color::PreviousToWhite);
                 for (unsigned a = 0; a < unsigned(Alpha::Count); ++a) {
                     const auto opacity = alphaHalf(Alpha(a), tex, channel);
                     const auto look = hand::look({{rgb, opacity}});

@@ -354,6 +354,7 @@ constexpr Place inSilhouette(unsigned number, float s, float t) {
 }
 
 // Query the final picture at a pixel of the selected screen. Return ~0u if the step limit is reached.
+// A step with keepUpper() draws no upper picture, so its queries have no answer.
 // Only the last 256 requests remain available.
 constexpr unsigned kMostDepths = 64;
 unsigned askDepth(float x, float y);
@@ -373,13 +374,15 @@ std::uint8_t markAt(const std::uint32_t* pixels, unsigned column,
 bool drawn(unsigned step);       // Tests command completion, independent of LCD presentation.
 // Get the current or last submitted step. Before the first step, return ~0u.
 unsigned lastUse();
-// Return false for an unsubmitted step or a stall while waiting.
+// Return false for an unsubmitted step or a stall while waiting. Before the first step after start(),
+// lastUse() names a step that is already drawn.
 bool waitDrawn(unsigned step);
 
 void clearColor(std::uint32_t rgba); // Initial color of the selected screen in 0xRRGGBBAA order.
 
-// Rewind only to a live mark in this step. This removes draw entries without freeing storage.
-// Set camera, viewport and scissor again.
+// Rewind only to a live mark in this step. This removes the later draw entries of both screens without
+// freeing storage, and selects the screen of the mark. Set camera, viewport and scissor again.
+// A mark uses 24 bytes of the record. mark() returns null if there is no room, and rewind() ignores null.
 void* mark();
 void rewind(void* mark);
 

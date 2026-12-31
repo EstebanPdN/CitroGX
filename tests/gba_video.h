@@ -126,6 +126,13 @@ static unsigned checkGbaVideo(void) {
         !cgxGbaWindowContains(159, 100, 240, 160) || cgxGbaWindowContains(160, 100, 240, 160)) {
         return __LINE__;
     }
+    /* An interval past the last line is empty. It does not turn into the whole screen. */
+    for (unsigned i = 0; i < 256; ++i) {
+        if (cgxGbaWindowContains(i, 245, 250, 240) || cgxGbaWindowContains(i, 200, 220, 160) ||
+            cgxGbaWindowContains(i, 150, 250, 160) != (i >= 150 && i < 160)) {
+            return __LINE__;
+        }
+    }
     io[1] = 0xe0;
     io[0x40] = 50;
     io[0x41] = 20;
@@ -181,6 +188,20 @@ static unsigned checkGbaVideo(void) {
         obj.width != 8 || obj.height != 32 || !obj.hflip || !obj.vflip || obj.affine ||
         !cgxGbaReadObject(oam, 0, 266, 240, true, &obj) || obj.y != -24) {
         return __LINE__;
+    }
+    /* A box of 128 lines wraps from line 129. A smaller box waits for the end of the screen. */
+    for (unsigned y = 0; y < 256; ++y) {
+        oam[0] = (uint16_t)(0x0300 | y);
+        oam[1] = 0xc000;
+        if (!cgxGbaReadObject(oam, 0, 240, 160, false, &obj) || obj.boundsHeight != 128 ||
+            obj.y != (y > 128 ? (int)y - 256 : (int)y)) {
+            return __LINE__;
+        }
+        oam[0] = (uint16_t)y;
+        if (!cgxGbaReadObject(oam, 0, 240, 160, false, &obj) || obj.boundsHeight != 64 ||
+            obj.y != (y >= 160 ? (int)y - 256 : (int)y)) {
+            return __LINE__;
+        }
     }
     oam[0] = 0x0200;
     if (cgxGbaReadObject(oam, 0, 240, 160, false, &obj) ||

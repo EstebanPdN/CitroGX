@@ -24,6 +24,7 @@ struct Canvas {
     CgxVertex* quads;
     u16* indices;
     unsigned used, pending, screens;
+    LightEvent done;
     bool active, submitted, failed, rotated, started, bound, havePaint;
     const CgxImage* target;
     CgxPaint last;
@@ -71,6 +72,7 @@ bool shader() {
     return ok && c.programSize && c.programSize <= sizeof c.program / sizeof(u32);
 }
 
+// The queue reports idle before this callback ends. Signal only after the swaps, which read `screens`.
 void complete(gxCmdQueue_s*) {
     if (c.screens & 1) {
         gfxScreenSwapBuffers(GFX_TOP, false);
@@ -78,6 +80,7 @@ void complete(gxCmdQueue_s*) {
     if (c.screens & 2) {
         gfxScreenSwapBuffers(GFX_BOTTOM, false);
     }
+    LightEvent_Signal(&c.done);
 }
 
 bool split() {
@@ -224,12 +227,13 @@ bool cgxCanvasInit(unsigned bytes) {
     c.queue.entries = c.jobs;
     c.queue.maxEntries = kJobs;
     gxCmdQueueSetCallback(&c.queue, complete, nullptr);
+    LightEvent_Init(&c.done, RESET_STICKY);
     return true;
 }
 
 void cgxCanvasWait() {
     if (c.submitted) {
-        gxCmdQueueWait(&c.queue, -1);
+        LightEvent_Wait(&c.done);
         gxCmdQueueStop(&c.queue);
         c.submitted = false;
     }
@@ -287,6 +291,7 @@ bool cgxCanvasEnd() {
     }
     if (c.queue.numEntries) {
         c.submitted = true;
+        LightEvent_Clear(&c.done);
         gxCmdQueueRun(&c.queue);
     }
     return true;
@@ -365,6 +370,10 @@ bool cgxCanvasPresent(const CgxImage* image, bool top) {
     if (!image || !image->data || image->width != 240 || image->height != (top ? 400u : 320u) ||
         gfxGetScreenFormat(screen) != GSP_RGB565_OES || (c.screens & bit) || !split() || !job()) {
         return fail();
+    }
+    // The last swap waits for a refresh. Until then, the LCD still reads the buffer that comes next.
+    while (gspIsPresentPending(screen)) {
+        gspWaitForVBlank();
     }
     u16 width, height;
     auto* dest = (u32*)gfxGetFramebuffer(screen, GFX_LEFT, &width, &height);

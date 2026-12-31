@@ -58,7 +58,9 @@ inline bool pack(Pixel* dst, std::size_t capacity, const std::uint8_t* rgba, std
         (h >> shift) > ph || bytes < 4 * w * h || capacity < sizeof(Pixel) * pw * ph) {
         return false;
     }
-    detail::tileImage<Format>(dst, rgba, w, w >> shift, h >> shift, pw, ph, shift);
+    // A side never gets smaller than one texel, as in a mip chain.
+    detail::tileImage<Format>(dst, rgba, w, w >> shift ? w >> shift : 1, h >> shift ? h >> shift : 1, pw,
+                              ph, shift);
     return true;
 }
 } // namespace citrogx::gx::texture

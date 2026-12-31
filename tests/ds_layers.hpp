@@ -36,6 +36,14 @@ inline bool checkDsLayers() {
         !ds::objectBounds(191, 255).visible() || ds::objectBounds(0, 0x1f8).visible()) {
         return false;
     }
+    // Hardware draws a box that crosses line 256 at the top, and never at both edges.
+    for (unsigned y = 0; y < 256; ++y) {
+        const auto twice = ds::objectBounds(0x300 | y, 0xc000), once = ds::objectBounds(y, 0xc000);
+        if (twice.height != 128 || twice.y != (y > 128 ? int(y) - 256 : int(y)) ||
+            once.height != 64 || once.y != (y > 192 ? int(y) - 256 : int(y))) {
+            return false;
+        }
+    }
     using Placement = ds::OverlayPlacement;
     if (!ds::behindObject(2, 0, 1, 127) || !ds::behindObject(1, 7, 1, 6) ||
         ds::behindObject(1, 6, 1, 6) || ds::behindBackground(2, 2) ||

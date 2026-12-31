@@ -81,8 +81,9 @@ static inline bool cgxGbaSpriteSample(const CgxGbaObject* obj, bool linear, int 
     }
     const unsigned slots = obj->bpp8 ? 2 : 1;
     const unsigned pitch = linear ? (unsigned)obj->width / 8 * slots : 32;
-    const unsigned first = obj->baseTile & ~(slots - 1);
-    out->tile = first + ((unsigned)y / 8) * pitch + ((unsigned)x / 8) * slots;
+    /* Only the 2D mapping ignores the low bit of a 256-color tile. The 1,024 tiles repeat. */
+    const unsigned first = linear ? obj->baseTile : obj->baseTile & ~(slots - 1);
+    out->tile = (first + ((unsigned)y / 8) * pitch + ((unsigned)x / 8) * slots) & 1023u;
     out->palette = obj->bpp8 ? 0 : obj->palette;
     out->x = (unsigned)x & 7;
     out->y = (unsigned)y & 7;

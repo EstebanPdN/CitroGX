@@ -1,5 +1,6 @@
-#include "citrogx/render.hpp"
 // src/device.hpp on a computer. The software PICA200 completes each frame inside submit().
+#include "citrogx/detail/queue.hpp"
+#include "citrogx/render.hpp"
 #include "bottom.hpp"
 #include "picture.hpp"
 
@@ -41,6 +42,7 @@ std::unique_ptr<pica::Gpu> gGpu;
 void *gColor, *gDepth, *gCopy[kCopies], *gOutlines, *gMistPixels, *gGlowPixels[kGlows];
 Bottom gBottom;
 std::uint16_t* gLower;
+bool gLowerDone; // It holds a complete picture.
 Target gScreen, gSilhouettes, gMist, gCopies[kCopies], gGlows[kGlows];
 struct Lcd {
     void* pixels;
@@ -157,6 +159,7 @@ void copyAfter(const Part& p) {
         if (gLower) {
             gGpu->job({kTransferJob, gScreen.color, physical(gLower), kLowerWidth << 16 | kRow,
                        kLowerWidth << 16 | kScreenHeight, kToRgb565 | kNarrower, 0, 0});
+            gLowerDone = true;
         }
         return;
     }
@@ -228,11 +231,12 @@ void present(unsigned picture, bool intermediate) {
 } // namespace
 
 bool start(void (*report)(const char*), bool post, bool dual, bool effects) {
-    if (gActive || gStalled) {
+    if (gActive || gStalled || !citrogx::detail::acquire(citrogx::detail::Owner::Scene)) {
         return false;
     }
     if (!allocateBuffers(effects) || (dual && !gBottom.allocate(gShown))) {
         releaseBuffers();
+        citrogx::detail::release(citrogx::detail::Owner::Scene);
         if (report) {
             report("Cannot allocate the GPU buffers.\n");
         }
@@ -269,6 +273,7 @@ void stop() {
     }
     if (!gStalled) {
         releaseBuffers();
+        citrogx::detail::release(citrogx::detail::Owner::Scene);
     }
 }
 
@@ -320,7 +325,7 @@ bool lowerBuffers() {
     return gLower;
 }
 const std::uint16_t* lowerPixels() {
-    return gLower;
+    return gLowerDone ? gLower : nullptr; // Null until a lower picture is complete, as on the console.
 }
 void* linear(std::size_t size, std::size_t align) {
     return linearMemAlign(size, align);

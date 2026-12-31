@@ -171,9 +171,7 @@ static inline bool cgxGbaWindowContains(unsigned position, unsigned start, unsig
     if (position >= limit || start == end) {
         return false;
     }
-    if (end > limit) {
-        end = limit;
-    }
+    /* Do not clamp the end. An interval past the limit is empty, not reversed. */
     return start > end ? (position >= start || position < end) : (position >= start && position < end);
 }
 
@@ -236,13 +234,15 @@ static inline bool cgxGbaReadObject(const uint16_t* oam, unsigned index, unsigne
     unsigned shapeSize = sizes[4 * shape + size];
     unsigned x = p[1] & 511u, y = p[0] & 255u;
     out->x = (int)x - (x >= wrapX ? 512 : 0);
-    out->y = (int)y - (negativeY || y >= wrapY ? 256 : 0);
     out->width = (int)(shapeSize >> 4) * 8;
     out->height = (int)(shapeSize & 15u) * 8;
     out->affine = (transform & 1u) != 0;
     out->doubleSize = transform == 3;
     out->boundsWidth = out->width * (out->doubleSize ? 2 : 1);
     out->boundsHeight = out->height * (out->doubleSize ? 2 : 1);
+    /* On the GBA a box of 128 lines wraps from Y = 129, before the end of the screen. */
+    out->y = (int)y - (negativeY || y >= wrapY || (wrapY <= 160 && y + (unsigned)out->boundsHeight > 256)
+                           ? 256 : 0);
     out->index = (uint8_t)index;
     out->mode = (uint8_t)mode;
     out->mosaic = (p[0] & 0x1000u) != 0;

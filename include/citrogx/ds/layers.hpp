@@ -82,7 +82,8 @@ constexpr ObjectBounds objectBounds(unsigned attr0, unsigned attr1) noexcept {
     const unsigned w = dimensions[shape][size][0], h = dimensions[shape][size][1];
     const int x = int(attr1 & 255) - int(attr1 & 256);
     const int y = int(attr0 & 255);
-    const bool wrap = y >= 192 && y + int(h * scale) >= 256;
+    // A doubled 64-line object is 128 lines tall, so it already wraps from Y = 129.
+    const bool wrap = y + int(h * scale) > 256;
     return {x, wrap ? y - 256 : y, w * scale, h * scale, w, h};
 }
 

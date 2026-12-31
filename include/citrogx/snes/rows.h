@@ -86,11 +86,13 @@ static inline bool cgxSnesRows(CgxSnesRow* out, size_t capacity, unsigned height
 
 // Bits in clip and prevent select outside (1) and inside (2). Index the
 // sixteen cgxRgb5 materials. A blank pixel clips A and bypasses arithmetic.
+// The hardware does not halve the result where it forces the main screen to black.
 static inline unsigned cgxSnesComposition(bool subtract, bool half, unsigned clip,
                                           unsigned prevent, bool inside, bool blank) {
     const unsigned bit = inside ? 2 : 1;
-    return blank ? 12u : (unsigned)subtract | ((unsigned)half << 1) |
-                         ((clip & bit) ? 4u : 0u) | ((prevent & bit) ? 8u : 0u);
+    const bool black = (clip & bit) != 0;
+    return blank ? 12u : (unsigned)subtract | (half && !black ? 2u : 0u) |
+                         (black ? 4u : 0u) | ((prevent & bit) ? 8u : 0u);
 }
 
 // Four-bit display intensity to a vertex tint for cgxBlitTint.

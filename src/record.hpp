@@ -114,6 +114,7 @@ public:
         last_ = &first;
         lastN64State = nullptr;
         lost = 0;
+        firstPicture = pictures = 0;
         clear = bottomClear = 0;
         questions = 0;
         lower = nullptr;
@@ -171,10 +172,18 @@ public:
     }
     bool isLower() const { return isLower_; }
     bool isLast(const Entry* e) const { return last_ == &e->next; }
-    Entry** end() const { return last_; }
-    void cut(Entry** at) {
-        *at = nullptr;
-        last_ = at;
+    // Both screens at one moment. A rewind drops the later entries of both and selects the same screen.
+    struct Mark {
+        Entry **last, **otherLast;
+        bool drawsLower, isLower;
+    };
+    Mark mark() const { return {last_, otherLast_, drawsLower, isLower_}; }
+    void rewind(const Mark& m) {
+        *m.last = *m.otherLast = nullptr;
+        last_ = m.last;
+        otherLast_ = m.otherLast;
+        drawsLower = m.drawsLower;
+        isLower_ = m.isLower;
     }
     const std::uint8_t* vertexStart() const { return high_; }
     std::size_t vertexSize() const { return std::size_t(end_ - high_); }

@@ -19,7 +19,11 @@ class Program(unittest.TestCase):
         self.assertEqual(words[136:140], (127, 0, 128, 0x000f02cc))
         self.assertEqual(len(words) % 2, 0)
         self.assertIn(0x0b0a0908, words)
-        self.assertNotIn(0x0b0a0908, vertex_upload([1], [2], colour=False))
+        plain = vertex_upload([1], [2], colour=False)
+        self.assertNotIn(0x0b0a0908, plain)
+        # Position is bit 0, colour bit 1 and texture coordinate 0 bit 8.
+        for packet, clocks in ((words, 0x103), (plain, 0x101)):
+            self.assertEqual(packet[packet.index(0x000f006f) - 1], clocks)
 
     def test_invalid_ranges(self):
         for f, args in [(constant, (96, 0, 0, 0, 0)), (constant, (0, -1, 0, 0, 0)),

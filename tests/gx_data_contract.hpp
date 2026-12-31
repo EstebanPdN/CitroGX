@@ -196,6 +196,19 @@ inline bool gxTilesContract() {
     if (!pack<F::LA8>(half.data(), 128, rgba, 8, 2, 1, 8, 8) || half[42] != 65535) {
         return false;
     }
+    // A side that the shift would remove keeps one texel.
+    std::array<uint8_t, 4 * 16> thin;
+    thin.fill(255);
+    std::array<uint32_t, 64> narrow{};
+    if (!pack<F::RGBA8>(narrow.data(), 256, thin.data(), 64, 1, 16, 8, 8, 1)) {
+        return false;
+    }
+    for (unsigned y = 0; y < 8; ++y) {
+        // The column x = 0 in the order of the tile.
+        if (narrow[(y & 1) << 1 | (y & 2) << 2 | (y & 4) << 3] != 0xffffffff) {
+            return false;
+        }
+    }
     return pack<F::LA4>(small.data(), 64, rgba, 8, 2, 1, 8, 8) && small[42] == 255;
 }
 } // namespace citrogx::test
