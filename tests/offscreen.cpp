@@ -1,5 +1,7 @@
 #include <citrogx/cadence.hpp>
 #include <citrogx/hand.hpp>
+#include <citrogx/doom/automap.hpp>
+#include <citrogx/doom/materials.hpp>
 #include <3ds.h>
 #include <cstdio>
 #include <cstring>
@@ -88,18 +90,9 @@ bool checkLayer(std::uint16_t* rgb) {
         return false;
     }
     gx::flat(layer);
-    auto first = surface(sampled, pixels(Opaque, NoDepth));
-    first.image[0] = gx::layerImage(0);
-    auto* columns = gx::quads(gx::keepSurface(first), gx::eye(), 128);
-    if (!columns) {
+    constexpr gx::doom::CellMap map{128, 128};
+    if (!map.resolveColumns()) {
         return false;
-    }
-    for (int x = 0; x < 128; ++x, columns += 4) {
-        const float s = (x + .5f) / 128;
-        columns[0] = {float(x), 0, -.5f, s, 1, {}};
-        columns[1] = {float(x + 1), 0, -.5f, s, 1, {}};
-        columns[2] = {float(x + 1), 128, -.5f, s, 0, {}};
-        columns[3] = {float(x), 128, -.5f, s, 0, {}};
     }
     gx::picture();
     constexpr float screen[4][4]{{2 / 400.f, 0, 0, -1}, {0, -2 / 240.f, 0, 1},
@@ -108,19 +101,18 @@ bool checkLayer(std::uint16_t* rgb) {
     auto paint = surface(sampled, pixels(Opaque, NoDepth));
     paint.image[0] = gx::layerImage(1);
     auto* stored = gx::keepSurface(paint);
-    auto* v = stored ? gx::quads(stored, gx::eye(), 2) : nullptr;
+    auto* v = stored ? gx::quads(stored, gx::eye()) : nullptr;
     if (!drawn || !v || !paint.image[0]) {
         std::puts("  Layer recording failed");
         return false;
     }
-    v[0] = {4, 8, -.5f, 0, 1, {}};
-    v[1] = {260, 8, -.5f, 1, 1, {}};
-    v[2] = {260, 232, -.5f, 1, .125f, {}};
-    v[3] = {4, 232, -.5f, 0, .125f, {}};
-    v[4] = {264, 8, -.5f, 0, 1, {}};
-    v[5] = {392, 8, -.5f, 1, 1, {}};
-    v[6] = {392, 136, -.5f, 1, 0, {}};
-    v[7] = {264, 136, -.5f, 0, 0, {}};
+    v[0] = {264, 8, -.5f, 0, 1, {}};
+    v[1] = {392, 8, -.5f, 1, 1, {}};
+    v[2] = {392, 136, -.5f, 1, 0, {}};
+    v[3] = {264, 136, -.5f, 0, 0, {}};
+    if (!gx::doom::CellMap{128, 112}.drawRows(4, 8, 2)) {
+        return false;
+    }
     const unsigned step = gx::step();
     gx::readPicture(rgb);
     if (!gx::endOffscreenStep() || !gx::waitDrawn(step)) {
