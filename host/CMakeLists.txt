@@ -32,9 +32,9 @@ add_custom_command(
     VERBATIM
 )
 
-# Use every engine source except the console device. New files in src/ join the build.
+# The scene device and the independent raster queue both require the console GX service.
 file(GLOB engine CONFIGURE_DEPENDS "${root}/src/*.cpp" "${root}/src/*.c")
-list(REMOVE_ITEM engine "${root}/src/device.cpp")
+list(REMOVE_ITEM engine "${root}/src/device.cpp" "${root}/src/raster.cpp")
 file(GLOB pica CONFIGURE_DEPENDS pica*.cpp)
 add_library(citrogx_host STATIC
     ${engine}
