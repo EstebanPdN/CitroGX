@@ -279,9 +279,8 @@ void Converter::run(Address list, State& s, List& out, std::map<std::array<u8, 1
                 s.scaleS = u16(l >> 16), s.scaleT = u16(l);
                 s.tile = u8(bits(h, 8, 3));
                 s.textured = bits(h, 1, 7);
-                if (s.textured && bits(h, 11, 3)) {
-                    warn(out, "texture LOD needs an authored mip chain");
-                }
+                // The texture loads can come after this command. Resolve them at draw time.
+                s.levels = u8(bits(h, 11, 3));
                 continue;
             case 0xD9:
                 geometry(~h & 0xFFFFFF, l);
@@ -374,9 +373,8 @@ void Converter::run(Address list, State& s, List& out, std::map<std::array<u8, 1
                 s.scaleS = u16(l >> 16), s.scaleT = u16(l);
                 s.tile = u8(bits(h, 8, 3));
                 s.textured = bits(h, 0, 8);
-                if (s.textured && bits(h, 11, 3)) {
-                    warn(out, "texture LOD needs an authored mip chain");
-                }
+                // The texture loads can come after this command. Resolve them at draw time.
+                s.levels = u8(bits(h, 11, 3));
                 continue;
             case 0xB7:
                 geometry(0, l);

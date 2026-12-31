@@ -4,6 +4,7 @@
 #include <citrogx/n64_surface.hpp>
 #include <citrogx/n64_transform.hpp>
 #include "picture.hpp"
+#include <algorithm>
 #include <cstdio>
 #include <vector>
 
@@ -59,9 +60,56 @@ bool renderAll(bool specialized, Result& result) {
     gx::stop();
     return ok;
 }
+bool mipPicture() {
+    if (!model::start()) return false;
+    constexpr auto texture = model::spriteCombiner(model::SpriteColor::Texture);
+    constexpr auto pixel = model::spritePixel(model::SpriteRaster::Opaque);
+    model::Bank bank{};
+    bank.tables = {0, &texture, 1, &pixel, 1};
+    const gx::Pose pose{&model::identity, nullptr, nullptr, 1};
+    gx::beginStep(1);
+    gx::flat(model::rect::Screen{}.canvas().m);
+    // Leave room after level zero for a 16 x 16 image. Deliberately use distinct colors.
+    auto* t = gx::keepImage(gx::native::PixelFormat::RGBA5551, 5, 6);
+    auto* v = gx::vertices<N64Vertex>(8);
+    if (!t || !v) return false;
+    t->height = 32;
+    t->heightLog2 = 5;
+    t->levels = 2;
+    t->maxLevel = 8;
+    t->minFilter = 5;
+    t->flags |= gx::native::ImageBlended;
+    auto* data = static_cast<std::uint16_t*>(gx::pixelsOf(t));
+    std::fill_n(data, 1024, 0xf801);
+    std::fill_n(data + 1024, 256, 0x07c1);
+    N64Material paints[2]{};
+    for (int i = 0; i < 2; ++i) {
+        auto& m = paints[i];
+        m.mode = N64_MODES;
+        m.wrapS = m.wrapT = 1;
+        m.uv[0] = m.uv[1] = i ? 1.f : 1.f / 128;
+        const auto x = short(i * 640);
+        auto* vertices = v + i * 4;
+        model::rect::fill(vertices, {x, 0, short(x+640), 960}, 0xffffffff, false);
+        vertices[1].s = vertices[2].s = 128;
+        vertices[2].t = vertices[3].t = 128;
+        model::draw(bank, m, &pose, {}, vertices, nullptr, 6, t);
+    }
+    gx::endStep();
+    gx::finish();
+    const auto p = gx::host::lcd();
+    const bool ok = p && p.at(100, 120)[0] > 240 && p.at(300, 120)[1] > 240 &&
+                    gx::host::gpu()->broken().empty() && !gx::numbers().lost;
+    gx::stop();
+    return ok;
+}
 } // namespace
 
 int main() {
+    if (!mipPicture()) {
+        std::fprintf(stderr, "N64 minification did not select the authored second level\n");
+        return 1;
+    }
     Result base, split;
     if (!renderAll(false, base) || !renderAll(true, split)) {
         std::fprintf(stderr, "N64 rendering failed\n");

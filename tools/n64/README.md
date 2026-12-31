@@ -81,3 +81,18 @@ Set the camera, viewport and scissor inside a step. Give `n64::draw` a pose and 
 For dynamic effects, set scroll offsets in the state. For a screen inside the scene, select cells from a soft picture copy with `N64_PICTURE`. Use `lowerScreen` and `upperScreen` for the second LCD. Call `keepUpper` for a step that only updates the lower screen.
 
 Use `numbers` to check the peak memory, repeated refreshes and lost draws. Two pictures per step allow the worker to interpolate transforms at a 30 Hz game rate. The actual display rate depends on the work per frame. Finish pending work before closing a bank or releasing the pack. Stop the engine before closing GSP.
+
+## Authored trilinear pairs
+
+The converter recognizes two-cycle interpolation by the LOD fraction with two RGBA16
+tiles that have matching coordinates and distinct texture memory addresses. Supply a
+linear filter and equal power-of-two dimensions of at least 16 texels per axis. The
+first tile stays intact. A 2 × 2 box filter reduces the second authored tile to the
+size of the next PICA mip level. The PICA sampler chooses the blend from its own
+derivatives. This approximates the source LOD rule. Other active LOD modes produce
+a warning and block export.
+
+Use `n64::startSpecialized()` to upload a separate path for each of the eight combinations
+of lighting, reflection and fog. Use `n64::start()` for the smaller upload. Both accept
+the same version 2 packs. Rebuild older tools that link just `fast3d.cpp` against
+`CitroGX::Fast3D` to include material, image and package support.

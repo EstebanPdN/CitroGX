@@ -22,7 +22,7 @@ The following table covers the **28 command IDs** observed in the port's stock d
 | B8 | End list | Return to the caller or finish the model |
 | B9 | Other mode low | Update only the selected depth, blend or alpha-test bits |
 | BA | Other mode high | Update only the selected cycle, sampler or palette bits |
-| BB | Texture | Preserve S/T scale and tile selection. An inactive LOD level does not request mipmaps |
+| BB | Texture | Preserve S/T scale and tile selection. An inactive LOD level does not request mipmaps. [Matched trilinear pairs](README.md#authored-trilinear-pairs) use one native mip chain |
 | BC | Move word | Set light count or signed fog factors. Fixed-point perspective normalization has no GPU work |
 | BF | One triangle | Emit one index triple after resolving vertex slots |
 | C0 | RDP no-op | No output |

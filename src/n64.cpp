@@ -97,6 +97,11 @@ static bool openData(Bank& bank, const N64Pack* pack) {
             t.format > PixelFormat::ETC1A4) {
             return false;
         }
+        if (t.levels > 1 && (t.levels != 2 || t.format != PixelFormat::RGBA5551 ||
+            t.widthLog2 < 4 || t.heightLog2 < 4 ||
+            t.dataSize < (5u << (t.widthLog2 + t.heightLog2 - 1)))) {
+            return false;
+        }
     }
     bank.pack = pack;
     bank.images = images;
@@ -255,11 +260,14 @@ void Painter::n64Image(const N64Material& m, const Image* t) {
     if (t) {
         static constexpr u32 wrap[4]{0, 2, 3, 0}; // Edge, repeat, mirror
         const u32 smooth = m.flags & N64_POINTS ? 0u : 6u;
+        const bool mip = smooth && t->format == PixelFormat::RGBA5551 && t->levels == 2 &&
+                         (t->flags & ImageBlended) && t->widthLog2 >= 4 && t->heightLog2 >= 4 &&
+                         t->dataSize >= (5u << (t->widthLog2 + t->heightLog2 - 1));
         const u32 v[6]{
             0,
             1u << (16 + t->widthLog2) | 1u << t->heightLog2,
-            smooth | wrap[m.wrapT & 3] << 8 | wrap[m.wrapS & 3] << 12,
-            0,
+            smooth | wrap[m.wrapT & 3] << 8 | wrap[m.wrapS & 3] << 12 | (mip ? 1u << 24 : 0),
+            mip ? 1u << 16 : 0,
             video_.image(reinterpret_cast<const u8*>(t) + t->data, t->dataSize,
                          bitsPerPixel(t->format) == 4) >>
                 3,

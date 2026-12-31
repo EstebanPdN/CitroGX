@@ -195,7 +195,7 @@ private:
         u32 combineHigh{}, combineLow{};
         bool textured{};
         u16 scaleS{0xFFFF}, scaleT{0xFFFF};
-        u8 tile{};
+        u8 tile{}, levels{};
         std::array<Tile, 8> tiles{};
         std::map<u16, Load> memory;
         Load source{};
@@ -252,7 +252,12 @@ private:
                                   Format format, Size size, unsigned width, unsigned height,
                                   unsigned rowBytes) const;
     unsigned materialOf(const State& s, const Corner& corner, const List& out);
-    bool samplerOf(const State& s, unsigned tile, const Corner& corner, const List& out, Sampler& to);
+    static Picture encode(const std::vector<u32>& rgba, unsigned width, unsigned height, Format format,
+                          Size size, const std::string& name);
+    unsigned store(Picture&& p);
+    bool samplerOf(const State& s, unsigned tile, const Corner& corner, const List& out, Sampler& to,
+                   Picture* pending = nullptr);
+    bool pairedSampler(const State& s, const Corner& corner, const List& out, Sampler& to);
     unsigned combinerOf(const State& s, bool grey, bool fogged, const List& out);
     u8 modeOf(const State& s) const;
     State start(const ListOptions& options);

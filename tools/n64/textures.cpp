@@ -4,6 +4,7 @@
 #include <iterator>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace fast3d {
 using citrogx::native::Image;
@@ -112,6 +113,11 @@ std::vector<u32> Converter::decodePixels(const u8* p, const Address* palette, bo
 // row in memory. Repeat the edge to fill a size that is not a power of two.
 unsigned Converter::picture(const std::vector<u32>& rgba, unsigned width, unsigned height,
                             Format format, Size size, const std::string& name) {
+    return store(encode(rgba, width, height, format, size, name));
+}
+
+Converter::Picture Converter::encode(const std::vector<u32>& rgba, unsigned width, unsigned height,
+                                     Format format, Size size, const std::string& name) {
     if (!width || !height || width > 1024 || height > 1024 ||
         rgba.size() != std::size_t(width) * height) {
         throw std::invalid_argument("invalid picture dimensions");
@@ -175,7 +181,11 @@ unsigned Converter::picture(const std::vector<u32>& rgba, unsigned width, unsign
     t.minFilter = t.magFilter = 1;
     t.levels = 1;
     p.name = name;
-    std::string key = keyOf(t);
+    return p;
+}
+
+unsigned Converter::store(Picture&& p) {
+    std::string key = keyOf(p.image);
     key.append(p.pixels.begin(), p.pixels.end());
     const auto [at, fresh] = pictureNumbers_.try_emplace(std::move(key), unsigned(pictures_.size()));
     if (fresh) {
@@ -195,7 +205,7 @@ unsigned Converter::image(Address pixels, Format format, Size size, unsigned wid
 }
 
 bool Converter::samplerOf(const State& s, unsigned number, const Corner& corner, const List& out,
-                          Sampler& to) {
+                          Sampler& to, Picture* pending) {
     const Tile& t = s.tiles[number & 7];
     const auto found = s.memory.find(t.memory);
     const unsigned startByte = t.memory * 8;
@@ -319,9 +329,14 @@ bool Converter::samplerOf(const State& s, unsigned number, const Corner& corner,
                 texels[std::size_t(place(y, 1)) * across + place(x, 0)];
         }
     }
-    to.image = picture(tile, wanted[0], wanted[1], format == CI && iaPalette ? IA : format,
-                       format == CI && iaPalette ? Bits16 : size, source_.name(from));
-    const Image& image = pictures_[to.image].image;
+    auto pixels = encode(tile, wanted[0], wanted[1], format == CI && iaPalette ? IA : format,
+                         format == CI && iaPalette ? Bits16 : size, source_.name(from));
+    if (pending) {
+        *pending = std::move(pixels);
+    } else {
+        to.image = store(std::move(pixels));
+    }
+    const Image& image = pending ? pending->image : pictures_[to.image].image;
     to.grey = image.format == PixelFormat::L8 || image.format == PixelFormat::L4;
     to.points = bits(s.modeHigh, 12, 2) == 0;
     const bool reflects = corner.geometry & TextureGen;
@@ -346,6 +361,73 @@ bool Converter::samplerOf(const State& s, unsigned number, const Corner& corner,
         }
     }
     to.wrapS = wrap[0], to.wrapT = wrap[1];
+    return true;
+}
+
+// Two identically mapped RGBA16 tiles, blended by LOD in cycle one. Keep the first tile
+// intact. The second is authored at full resolution, but PICA level one has half the
+// dimensions. Average each 2 x 2 footprint in 5-bit space with round-to-nearest.
+bool Converter::pairedSampler(const State& s, const Corner& corner, const List& out, Sampler& to) {
+    const auto h = s.combineHigh, l = s.combineLow;
+    const bool lerp = bits(h, 20, 4) == 2 && bits(l, 28, 4) == 1 && bits(h, 15, 5) == 13 &&
+                      bits(l, 15, 3) == 1 && bits(h, 12, 3) == 2 && bits(l, 12, 3) == 1 &&
+                      bits(h, 9, 3) == 0 && bits(l, 9, 3) == 1;
+    if (s.levels != 1 || s.tile >= 7 || bits(s.modeHigh, 20, 2) != 1 ||
+        !bits(s.modeHigh, 16, 1) || !lerp || bits(s.modeHigh, 17, 2)) {
+        warn(out, "unsupported texture LOD or combiner");
+        return false;
+    }
+    auto first = s.tiles[s.tile];
+    const auto& second = s.tiles[s.tile + 1];
+    if (first.memory == second.memory) {
+        warn(out, "missing second texture LOD tile");
+        return false;
+    }
+    first.memory = second.memory;
+    if (first != second || first.format != RGBA || first.size != Bits16) {
+        warn(out, "texture LOD needs two matching RGBA16 tiles");
+        return false;
+    }
+    Picture base, detail;
+    Sampler other{};
+    if (!samplerOf(s, s.tile, corner, out, to, &base) ||
+        !samplerOf(s, s.tile + 1, corner, out, other, &detail)) return false;
+    Image& t = base.image;
+    const unsigned w = t.width, hgt = t.height;
+    if (w < 16 || hgt < 16 || w != (1u << t.widthLog2) || hgt != (1u << t.heightLog2) ||
+        detail.image.width != w || detail.image.height != hgt || to.points) {
+        warn(out, "texture LOD needs matching power-of-two tiles and linear filtering");
+        return false;
+    }
+    const auto offset = base.pixels.size();
+    base.pixels.resize(offset + w * hgt / 2);
+    for (unsigned y = 0; y < hgt; y += 2) {
+        for (unsigned x = 0; x < w; x += 2) {
+            // The four children are consecutive in Morton order.
+            unsigned r = 0, g = 0, b = 0, a = 0;
+            const auto src = citrogx::native::texelIndex(x, y, w);
+            for (unsigned i = 0; i < 4; ++i) {
+                const auto* q = detail.pixels.data() + 2 * (src + i);
+                const unsigned pixel = q[0] | (unsigned(q[1]) << 8);
+                r += pixel >> 11;
+                g += pixel >> 6 & 31;
+                b += pixel >> 1 & 31;
+                a += pixel & 1;
+            }
+            const auto dst = offset + 2 * citrogx::native::texelIndex(x / 2, y / 2, w / 2);
+            const u16 pixel = u16(((r + 2) / 4 << 11) | ((g + 2) / 4 << 6) |
+                                  ((b + 2) / 4 << 1) | (a >= 2));
+            base.pixels[dst] = u8(pixel);
+            base.pixels[dst + 1] = u8(pixel >> 8);
+        }
+    }
+    t.alpha = std::max(t.alpha, detail.image.alpha);
+    t.dataSize = u32(base.pixels.size());
+    t.levels = 2;
+    t.maxLevel = 8;
+    t.minFilter = 5;
+    t.flags |= citrogx::native::ImageBlended;
+    to.image = store(std::move(base));
     return true;
 }
 

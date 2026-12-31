@@ -317,7 +317,8 @@ unsigned Converter::materialOf(const State& s, const Corner& corner, const List&
     bool grey = false;
     if (s.textured) {
         Sampler sampler{};
-        if (samplerOf(s, s.tile, corner, out, sampler)) {
+        if (s.levels ? pairedSampler(s, corner, out, sampler)
+                     : samplerOf(s, s.tile, corner, out, sampler)) {
             m.image = u16(sampler.image);
             m.wrapS = sampler.wrapS, m.wrapT = sampler.wrapT;
             for (unsigned k = 0; k < 2; ++k) {

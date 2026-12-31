@@ -3,6 +3,8 @@
 #include "geometry.hpp"
 #include "citrogx/n64_transform.hpp"
 #include <stdexcept>
+#include <fstream>
+#include <filesystem>
 #include <array>
 
 namespace {
@@ -187,6 +189,75 @@ void palette() {
     }
 }
 
+void trilinear() {
+    struct Pair : Data {
+        std::array<u8, 2048> base{}, authored{};
+        const u8* bytes(Address at, std::size_t n) const override {
+            check(n == base.size() && (at == 0x1000 || at == 0x2000), "texture source");
+            return at == 0x1000 ? base.data() : authored.data();
+        }
+    } data;
+    // Red in tile zero. A green and blue checker in tile one proves that the lower
+    // level is neither the first texel nor a mip generated from the base color.
+    for (unsigned i = 0; i < data.base.size(); i += 2) {
+        data.base[i] = 0xf8;
+        data.base[i+1] = 1;
+        data.authored[i] = (i & 2) ? 0x07 : 0;
+        data.authored[i+1] = (i & 2) ? 0xc1 : 0x3f;
+    }
+    data.lists[1] = {
+        {0xba001402, 1u << 20}, {0xba001001, 1u << 16}, // two cycles and texture LOD
+        {0xfc26a1ff, 0x1ffc923c}, // mix texels by LOD, pass RGB through, take shade alpha
+        {0xf5101000, 0}, {0xf2000000, 0x0007c07c},
+        {0xf5101100, 0x01000000}, {0xf2000000, 0x0107c07c},
+        {0xfd100000, 0x1000}, {0xf5100000, 0x07000000}, {0xf3000000, 0x073ff000},
+        {0xfd100000, 0x2000}, {0xf5100100, 0x07000000}, {0xf3000000, 0x073ff000},
+        {0xbb000801, 0xffffffff}, end};
+    Converter build(data, Microcode::F3DEX);
+    const unsigned material = build.material(1, {});
+    check(!build.warnings(), "matched trilinear tile pair");
+    const auto image = build.look(material).image;
+    const auto bin = std::filesystem::path("paired-texture.bin");
+    const auto table = std::filesystem::path("paired-texture.inc");
+    check(!std::filesystem::exists(bin) && !std::filesystem::exists(table), "fixture already exists");
+    check(build.write(bin.string(), table.string(), {}, {}, {}), "write trilinear pack");
+    std::ifstream in(bin, std::ios::binary);
+    N64Pack pack{};
+    in.read(reinterpret_cast<char*>(&pack), sizeof pack);
+    check(image < pack.imageCount, "material has a packed texture");
+    citrogx::native::Image header{};
+    const auto at = pack.imageStart + image * sizeof header;
+    in.seekg(at);
+    in.read(reinterpret_cast<char*>(&header), sizeof header);
+    check(header.levels == 2 && header.maxLevel == 8 && header.dataSize == 2560 &&
+          header.flags & citrogx::native::ImageBlended, "mip header");
+    std::array<u16,1280> pixels{};
+    in.seekg(at + header.data);
+    in.read(reinterpret_cast<char*>(pixels.data()), sizeof pixels);
+    check(bool(in), "mip bytes");
+    in.close();
+    std::filesystem::remove(bin);
+    std::filesystem::remove(table);
+    for (unsigned i = 0; i < pixels.size(); ++i) {
+        check(pixels[i] == (i < 1024 ? 0xf801 : 0x0421), "authored level box filter");
+    }
+
+    auto reject = [&] {
+        Converter bad(data, Microcode::F3DEX);
+        bad.material(1, {});
+        check(bad.warnings() && !bad.write(bin.string(), table.string(), {}, {}, {}),
+              "refuse an unsupported mip pair");
+    };
+    data.lists[1][13].high = 0xbb001001; // two extra levels
+    reject();
+    data.lists[1][13].high = 0xbb000801;
+    data.lists[1][6].low = 0x0103c03c; // second tile has different coordinates
+    reject();
+    data.lists[1][6].low = 0x0107c07c;
+    data.lists[1][2].high = 0xfc121824; // unrelated combiner
+    reject();
+}
+
 void matrices() {
     Data data;
     for (unsigned i = 0; i < 4; ++i) {
@@ -234,4 +305,5 @@ int main() {
     screen();
     matrices();
     palette();
+    trilinear();
 }
