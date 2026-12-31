@@ -18,6 +18,7 @@
 <p align="center">
   <a href="https://estebanpdn.github.io/"><img src="docs/images/website.svg" width="142" height="46" alt="Esteban’s Forge"></a>
   <a href="https://estebanpdn.github.io/discord"><img src="docs/images/discord-official.svg" width="166" height="46" alt="Join the Discord community"></a>
+  <a href="https://www.youtube.com/@EstebansForge"><img src="docs/images/youtube.svg" width="142" height="46" alt="YouTube"></a>
   <a href="https://www.patreon.com/c/EstebanPdN"><img src="docs/images/patreon.svg" width="216" height="46" alt="Support EstebanPdN on Patreon"></a>
 </p>
 
