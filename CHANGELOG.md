@@ -15,6 +15,10 @@
 - Generate normals across draw matrices and approximate a directional light around a local origin.
 - Limit the last level of tall ETC1 textures with the optional ImageGuardMip flag.
 - Recompile callers for Surface::blendAlpha. Native asset format 3 stays unchanged.
+- Keep ribbons, ropes and trails visible when they are thinner than a pixel. [thin_band.hpp](include/citrogx/thin_band.hpp) makes them as wide as a pixel and fainter in proportion. It takes the values of `render::lens()` or of your own camera.
+- Close the pixels between two shapes of a model that have separate origins. [seams.hpp](include/citrogx/seams.hpp) moves the open edges outwards in their own plane, in a converter or at load time.
+- Set `render::Hd::molten` around lava. Everything that glows then does so a little more. Zero keeps the usual glow.
+- Check the two command lists of a step. The HD painters write both in one walk, and the result must be the same as for each list alone. Seven test configurations do this with generated scenes. `CITROGX_HD_CHECK_PAIRS` does it for the steps of a game.
 
 ### DS, GX and native scripting
 
@@ -37,7 +41,7 @@
 - Add optional [GBA helpers](docs/gba.md) for scanline tables, affine backgrounds, sprites, palettes, tile maps, memory transfers and composition. The [3DS example](examples/gba/main.cpp) checks the CPU operations and reads back a four-part picture.
 - Add a [build-time compiler](docs/gba-flow.md) for port-defined branches, loops, calls and sparse text controls. A C11 host target and the 3DS example exercise the same generated functions.
 
-- Add a [2D canvas](docs/book/03-command-lists.md#a-canvas-for-indexed-2d-draws) for native indexed draws, stencil masks and independent LCD transfers. The 3DS example verifies six results by reading back generated images.
+- Add a [2D canvas](docs/book/03-command-lists.md#a-canvas-for-indexed-2d-draws) for native indexed draws, stencil masks and independent LCD transfers. The 3DS example verifies seven results by reading back generated images.
 
 ### Native operations for SNES source ports
 
@@ -69,6 +73,8 @@
 - Keep caller geometry in the model cache key. Read only the used bytes in the last row of a cropped tile.
 - Resolve the eight N64 shader modes at build time with `startSpecialized()`. Keep the original smaller upload with `start()`.
 - Support matched trilinear RGBA16 tile pairs as a native two-level mip chain. Other active LOD cases continue to block export.
+- Write a single N64 file with its own tables with `Converter::writePack()`. `n64::open(bank, pack)` reads it, so the game needs no generated C source.
+- Draw N64 models into a 128 × 128 layer.
 
 ### Doom and private drawing
 
@@ -88,6 +94,58 @@
 - Share the ARMv6 register packing path between both scene renderers. Copy aligned runs of uniform rows with LDMIA and STMIA. Keep an unaligned fallback.
 - Convert pairs of GBA palette entries together. Use a 512-byte table for SNES brightness. Compare the optimized and scalar paths with generated data.
 - Add the 1.1 roadmap, build matrix, updated manual and on-device test programs. The pull request build includes the 3DSX examples and checks.
+- Check every local link and heading of the documentation with [docs.py](tests/docs.py).
+
+### Move from one of the earlier branches
+
+The final review of 1.1 changed the results of some helpers. A port that uses a branch of one of the
+nine requests must examine these points before it changes to this version.
+
+**Scene renderer**
+
+- `mark()` uses 24 bytes of the record and can return null. `rewind()` ignores null, and it restores the entries and the selected screen for both LCDs. Before, a rewind on one LCD could keep draws of the other one.
+- A step with a lower screen always completes, also if it is empty. If the commands of the lower screen leave no room for the upper one, the upper LCD keeps its last picture and `lost` increases. `lowerPicture()` is null until the first lower picture is complete.
+- `askDepth()` returns `~0u` after `keepUpper()`, because no upper picture follows.
+- `lastUse()` before the first step names a step that is already drawn. Thus `waitDrawn(lastUse())` returns immediately in a new session.
+- After `stop()`, `waitRefresh()` returns immediately, and calls that record do nothing. Question numbers continue in the next session, and an old number gets no answer.
+- `Words::finish()` accepts the length of a prefix, as `finishDraws()` does.
+- The canvas waits for a completed swap before it writes to the next LCD buffer.
+- The display transfer unit of a console can stop on an output below 64 × 64 pixels, and an emulator does not show it. `planeRows()` and `cgxCanvasUpload()` now tile a smaller picture with the CPU, and the copy unit moves it. The calls and their results stay the same. `cgxCanvasReadback()`, `cgxTransfer()` and `ds::video::syncTransfer()` reject a smaller output. The software PICA200 reports such a transfer in `broken()`.
+
+**HD renderer**
+
+- `stop()` no longer reports a stalled GPU after a long `holdPictures()`. A failed allocation of the sharp copy makes `start()` fail.
+- With sun maps, `Copy::Depth` is available only in the step that asks for it.
+- A room shadow map changes when the plan changes between hard and soft filtering.
+- Each command list selects its own fog curve. Before, its first draws could keep the curve from the end of the last list.
+
+**N64**
+
+- In one-cycle mode the converter reads the second half of the combiner word, as the RDP does. Before, a list with two different halves used the first one.
+- Flat shading uses the color of the first vertex, or of the flag vertex in Fast3D. With light, it uses the normal of that vertex.
+- `gSPModifyVertex` divides S and T by the scale of the texture.
+- A block that was loaded with a line step of zero gets its odd rows in the correct sequence. A tile that was loaded with 8-bit texels can be read as 4-bit texels.
+- Extra texture levels count only while texture LOD is on.
+- A material whose combiner reads no texel needs no texture.
+- New warnings block the export of materials that need the primitive LOD fraction, a one-cycle read of COMBINED, or a difference multiplied by the first cycle.
+- `n64::open()` checks the size of every image and accepts loose parts without a material.
+
+**GX**
+
+- `gx::Context::stage()` returns false for a scale that the selected preset ignores, for `TextureScaleBias` if register 0 does not hold the literal, for a preset with the initial inputs, and for the bump channels. `GX_COLOR_ZERO` and `GX_COLOR_NULL` give zero.
+- `Color::RasterToWhite` gives the texture in a stage without a vertex color.
+- `texture::pack()` keeps a minimum of one texel on each side of a small level.
+
+**Nintendo DS, GBA and SNES**
+
+- DS: a prepared vertex program without a color starts the clocks of the position and of coordinate 0. A double-size object of 128 lines wraps from line 129. A wireframe writes depth.
+- GBA: a window interval that lies past the screen is empty. An object of 128 lines wraps from line 129. A 256-color tile in the 1D mapping keeps the low bit of its number. A semitransparent object keeps its brightness effect where there is no second target below it.
+- SNES: a GAIN ramp stops at 0 or 2,047. Before, it returned to zero. A patch between ADSR and GAIN applies to a voice that plays. A reserved BRR shift gives −2,048 for a negative sample. Object tiles and the high OAM table repeat as on the console. A row that the color window makes black does not halve the result.
+
+**Doom**
+
+- A masked wall stays visible where the fog is complete. The alpha test reads only the texture.
+- The ACS compiler makes a continuation entry after an `LSPEC` that can suspend the script with an empty stack.
 
 ## [1.0](https://github.com/EstebanPdN/CitroGX/releases/tag/v1.0) - 2026-12-28
 

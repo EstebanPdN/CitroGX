@@ -36,8 +36,12 @@ python3 -IB tests/examples.py build/tests/host
 | `dual` | LCD pairs, scissor edges, color and depth reads, allocation failure and restart |
 | `snes` | Portable checks for tiles, objects, row effects, windows, affine sampling, transfers, audio and fixed overlays |
 | `ds_controls`, `ds_geometry`, `ds_program`, `ds_sequence`, `ds_textures` | Build-time input validation and native output for [DS ports](docs/ds.md) |
+| `screens` | The lower screen, layers, marks to go back to, depth questions and a second session |
+| `seams`, `thin_band` | Open pixels between two shapes, and bands that are thinner than a pixel |
 | `hd_*` | Light and shadow selection, bounds, casts, visibility, tile assignment and timing helpers |
-| `n64_paths` | Compare all eight vertex paths on both LCDs and sample a native mip pair |
+| `hd_pairs_*` | The command lists of a full step, together and one at a time, for seven sets of options |
+| `n64_paths` | Compare all eight vertex paths on both LCDs, sample a native mip pair and draw into a layer |
+| `n64_pack` | Write a pack with its own tables, open it and reject a damaged one |
 | `normals`, `shadows` | Painted geometry, caster coverage, overlay and ETC1 limits |
 | `fast3d` and the other `n64_*` targets | Build-time conversion and paired texture handling |
 | `lua50_aot`, `lua50_demo`, `port_inventory` | Native control flow, callbacks and operation inventories |

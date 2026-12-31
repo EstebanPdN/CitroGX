@@ -1,5 +1,6 @@
 // Memory, registers, command lists and the jobs of the fill and transfer engines.
 #include "pica_parts.hpp"
+#include "citrogx/detail/transfer.hpp"
 
 namespace pica {
 
@@ -359,6 +360,9 @@ void Gpu::transfer(u32 from, u32 to, u32 size, u32 toSize, u32 flags) {
         return unpack(input, bytes);
     };
     const u32 rows = toHeight / down, columns = toWidth / across;
+    if (!citrogx::detail::transfers(columns, rows)) {
+        breaks("A transfer wrote a picture below 64 x 64 pixels.");
+    }
     changed(to, rows * columns * kTargetBytes[output], true);
     for (u32 y = 0; y < rows * scale; ++y) {
         for (u32 x = 0; x < columns * scale; ++x) {

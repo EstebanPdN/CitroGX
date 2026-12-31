@@ -1,5 +1,6 @@
 // A single-threaded path for ports that already batch indexed sprites.
 #include <citrogx/detail/queue.hpp>
+#include <citrogx/detail/transfer.hpp>
 #include "citrogx/canvas.h"
 #include "citrogx/native_format.h"
 #include "words.hpp"
@@ -29,6 +30,8 @@ struct Canvas {
     const CgxImage* target;
     CgxPaint last;
     u32 tests[4];
+    void* small[kJobs]; // Tiles of uploads below the size of a transfer, until the frame is complete.
+    unsigned smallCount;
 } c;
 
 bool fail() {
@@ -47,6 +50,36 @@ bool job() {
 bool clean(const void* p, unsigned size) {
     return !size || R_SUCCEEDED(svcStoreProcessDataCache(CUR_PROCESS_HANDLE, u32(p), size)) ||
            R_SUCCEEDED(GSPGPU_FlushDataCache(p, size));
+}
+
+void freeSmall() {
+    while (c.smallCount) {
+        linearFree(c.small[--c.smallCount]);
+    }
+}
+
+// Tile a small picture with the CPU. The copy unit has no minimum of 64 x 64 pixels.
+bool copySmall(const CgxImage* image, const u32* pixels, unsigned rows) {
+    const unsigned bytes = image->width * rows * (image->format == CGX_RGBA8 ? 4 : 2);
+    void* tiles = linearMemAlign(bytes, 16);
+    if (!tiles) {
+        return false;
+    }
+    c.small[c.smallCount++] = tiles; // One per job at most.
+    if (image->format == CGX_RGBA8) {
+        detail::tile(static_cast<u32*>(tiles), pixels, image->width, rows, [](u32 p) { return p; });
+    } else if (image->format == CGX_RGBA5551) {
+        detail::tile(static_cast<u16*>(tiles), pixels, image->width, rows, [](u32 p) {
+            return u16((p >> 16 & 0xF800) | (p >> 13 & 0x07C0) | (p >> 10 & 0x003E) | (p >> 7 & 1));
+        });
+    } else {
+        detail::tile(static_cast<u16*>(tiles), pixels, image->width, rows, [](u32 p) {
+            return u16((p >> 16 & 0xF800) | (p >> 13 & 0x07E0) | (p >> 11 & 0x001F));
+        });
+    }
+    return clean(tiles, bytes) &&
+           R_SUCCEEDED(GX_TextureCopy(static_cast<u32*>(tiles), 0, static_cast<u32*>(image->data), 0,
+                                      bytes, 8));
 }
 
 // Assemble the shader setup once. No command decoding in the frame loop.
@@ -237,6 +270,9 @@ void cgxCanvasWait() {
         gxCmdQueueStop(&c.queue);
         c.submitted = false;
     }
+    if (!c.active) { // An open frame has not given its jobs to the GPU yet.
+        freeSmall();
+    }
 }
 
 void cgxCanvasExit() {
@@ -244,6 +280,7 @@ void cgxCanvasExit() {
     if (c.active) {
         GX_BindQueue(nullptr);
     }
+    freeSmall();
     if (c.indices) {
         linearFree(c.indices);
     }
@@ -344,6 +381,9 @@ bool cgxCanvasUpload(const CgxImage* image, const void* pixels, unsigned pitch, 
         pitch != image->width || !rows || rows > image->height || (rows & 7) || !split() || !job()) {
         return fail();
     }
+    if (!detail::transfers(pitch, rows)) {
+        return copySmall(image, static_cast<const u32*>(pixels), rows) || fail();
+    }
     const u32 shape = GX_BUFFER_DIM(pitch, rows);
     return R_SUCCEEDED(GX_DisplayTransfer((u32*)pixels, shape, (u32*)image->data, shape,
                                           GX_TRANSFER_OUT_TILED(1) |
@@ -354,7 +394,7 @@ bool cgxCanvasUpload(const CgxImage* image, const void* pixels, unsigned pitch, 
 bool cgxCanvasReadback(const CgxImage* image, void* pixels) {
     flushRects();
     if (!image || !image->data || !pixels || (u32(pixels) & 7) || !osConvertVirtToPhys(pixels) ||
-        !split() || !job()) {
+        !detail::transfers(image->width, image->height) || !split() || !job()) {
         return fail();
     }
     const u32 shape = GX_BUFFER_DIM(image->width, image->height), fmt = transfer(image);

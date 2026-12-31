@@ -48,7 +48,8 @@ Use direct arrays of values for row effects. A port can prepare one array for
 the mirror scroll, a second for an aperture and two for zoom. Its own code
 chooses frame timing and special cases. Preserve the row after the picture
 when the next game step uses latched values. The transfer helpers operate on
-staging memory. Use `cgxTransfer` for the actual GPU transfer.
+staging memory. Use `cgxTransfer` for the actual GPU transfer. It
+rejects an output below 64 × 64 pixels, because the transfer unit of a console can stop on it.
 
 ### Backgrounds and objects
 

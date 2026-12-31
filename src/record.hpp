@@ -198,7 +198,7 @@ public:
     unsigned lost{};
     unsigned firstPicture{}, pictures{};
     bool offscreen{};
-    const void* plane{};
+    void* plane{}; // The builder can tile these rows in place.
     unsigned firstRow{}, rows{};
     unsigned firstQuestion{}, questions{}; // About the depth of the finished picture
 

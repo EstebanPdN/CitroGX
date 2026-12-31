@@ -1,4 +1,5 @@
 #include <citrogx/detail/queue.hpp>
+#include <citrogx/detail/transfer.hpp>
 #include "citrogx/raster.h"
 #include "citrogx/native_format.h"
 #include "citrogx_raster_shbin.h"
@@ -387,7 +388,7 @@ void cgxTextureFree(CgxTexture* t) {
 
 bool cgxTransfer(const void* source, uint32_t sourceDim, void* destination, uint32_t destinationDim,
                  uint32_t flags) {
-    if (!source || !destination || !sourceDim || !destinationDim) {
+    if (!source || !destination || !sourceDim || !citrogx::detail::transfers(destinationDim)) {
         return reject();
     }
     const bool sync = !g.active;

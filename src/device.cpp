@@ -1,4 +1,5 @@
 #include <citrogx/detail/queue.hpp>
+#include <citrogx/detail/transfer.hpp>
 #include "bottom.hpp"
 #include "citrogx/render.hpp"
 
@@ -768,8 +769,13 @@ void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part*
     if (const auto& p = parts[0]; p.plane) {
         const u32 size = (p.rows << 16) | 256;
         const u32 out = u32(gCopy[unsigned(Copy::Sharp)]) + p.firstRow * 1024;
-        add({{0x01000103, u32(p.plane), out, size, size, 2, 0, 0},
-             1u << GSPGPU_EVENT_PPF, JobKind::Copy, false, picture, 0, 0});
+        if (detail::transfers(size)) {
+            add({{0x01000103, u32(p.plane), out, size, size, 2, 0, 0},
+                 1u << GSPGPU_EVENT_PPF, JobKind::Copy, false, picture, 0, 0});
+        } else { // The builder tiled these rows.
+            add({{0x01000104, u32(p.plane), out, p.rows * 1024, 0, 0, 1u << 3, 0},
+                 1u << GSPGPU_EVENT_PPF, JobKind::Copy, false, picture, 0, 0});
+        }
     }
     for (unsigned i = 0; i < loadCount; ++i) {
         addLoad(picture, loads[i]);

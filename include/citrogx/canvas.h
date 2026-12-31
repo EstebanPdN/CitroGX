@@ -40,8 +40,10 @@ unsigned cgxCanvasWordsLeft(void);
 bool cgxImageInit(CgxImage* image, unsigned width, unsigned height, CgxFormat format, bool vram,
                   bool depth);
 void cgxImageFree(CgxImage* image);
-/* Queue transfers of cache-clean linear memory. Upload from RGBA8.
- * Read back the entire image in its own format, invalidate after completion. */
+/* Queue transfers of cache-clean linear memory. Upload from RGBA8. Rows are a multiple of eight.
+ * A picture below 64 x 64 pixels is tiled by the CPU during the call, because the transfer unit of
+ * the console can stop on it. Read back the entire image in its own format, invalidate after
+ * completion. A readback needs an image of 64 x 64 pixels or more. */
 bool cgxCanvasUpload(const CgxImage* image, const void* pixels, unsigned pitch, unsigned rows);
 bool cgxCanvasReadback(const CgxImage* image, void* pixels);
 

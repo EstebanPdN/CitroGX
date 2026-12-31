@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { Width = 64, Height = 16 };
+enum { Width = 64, Height = 64 }; // The least size of a transfer on a console.
 typedef struct {
     CgxRasterVertex vertices[8][6];
     uint32_t pixels[Width * Height];

@@ -69,6 +69,7 @@ float drawingTime() noexcept;
 bool clearRows(Target*, u32 colour, unsigned first, unsigned count) noexcept;
 bool clear(Target*, u32 colour) noexcept;
 bool transfer(const FrameBuf*, gfxScreen_t, gfx3dSide_t, u32 flags) noexcept;
+// Rejects a destination below 64 x 64 pixels, because such a transfer can stop the GPU of a console.
 bool syncTransfer(u32* src, u32 srcDim, u32* dst, u32 dstDim, u32 flags) noexcept;
 // A null target detaches the current link. The two top links share one swap.
 // A used right target requires a used left target in the same frame.

@@ -37,7 +37,7 @@ These tables describe the fixed Legend of Doom 3DS E5 package. Counts are static
 | Storage | `ASSIGNGLOBALVAR`, `ASSIGNMAPARRAY`, `ASSIGNMAPVAR`, `ASSIGNSCRIPTARRAY`, `ASSIGNSCRIPTVAR`, `PUSHGLOBALVAR`, `PUSHMAPARRAY`, `PUSHMAPVAR`, `PUSHSCRIPTARRAY`, `PUSHSCRIPTVAR` | 253 | Read and write script, map and global storage. |
 | Integer and logic | `ADD`, `ANDLOGICAL`, `ORLOGICAL`, `NEGATELOGICAL`, `UNARYMINUS`, `EQ`, `NE`, `LT`, `GT` | 51 | Apply native operations to stack values. |
 | Flow and suspension | `GOTO`, `IFNOTGOTO`, `DELAY`, `TERMINATE` | 78 | Branch to checked labels, persist the continuation or finish the script. |
-| Calls and line specials | `CALLFUNC`, `LSPEC1`, `LSPEC2`, `LSPEC3` | 47 | Invoke the engine with the encoded argument count. |
+| Calls and line specials | `CALLFUNC`, `LSPEC1`, `LSPEC2`, `LSPEC3` | 47 | Invoke the engine with the encoded argument count. A script can continue in a later tick after a line special. |
 | Players and inventory | `PLAYERNUMBER`, `CHECKINVENTORY`, `TAKEINVENTORY` | 11 | Query the player or modify inventory using the engine API. |
 | Geometry and actors | `GETACTORX`, `GETACTORY`, `GETACTORZ`, `SETACTORPOSITION`, `GETSECTORFLOORZ`, `CHECKACTORFLOORTEXTURE`, `CHANGEFLOOR`, `CHANGESKY`, `SETLINEBLOCKING`, `SETLINETEXTURE` | 40 | Use native sector, actor and line operations. |
 | Interface and sound | `BEGINPRINT`, `ENDHUDMESSAGEBOLD`, `MOREHUDMESSAGE`, `PRINTNUMBER`, `PRINTSTRING`, `SAVESTRING`, `SETFONT`, `SETMUSIC`, `TAGSTRING` | 156 | Build strings and messages and select existing resources. |

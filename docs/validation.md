@@ -41,9 +41,13 @@ parse the chapters and check the listings without printing a PDF.
 
 ## Results on the integration tree
 
-- 48 CTest targets passed on the build computer, including a separate AddressSanitizer
-  and UndefinedBehaviorSanitizer build. All five host examples passed. The tests include
-  96 combinations of light, shadow, filtering and resource choices.
+- 62 CTest targets passed on the build computer, in a Release build and in a separate
+  AddressSanitizer and UndefinedBehaviorSanitizer build. All five host examples passed. The tests
+  include 96 combinations of light, shadow, filtering and resource choices.
+- The HD painters write the two command lists of a step in one walk. Seven `hd_pairs` configurations
+  compare them with two lists that were written one at a time, for 200 generated scenes each.
+- The new N64 converter and the version before the review gave the same files for the 1,512 lists and
+  987 images of the Super Mario 64 port.
 - All 46 book chapters and appendices parsed with source listing checks.
 - The full 3DS configuration produced 21 programs. The table lists what to look for in
   embedded Azahar. The panel did not report a version number.
@@ -52,12 +56,12 @@ parse the chapters and check the listings without printing a PDF.
 |---|---|
 | `triangle`, `cube`, `materials`, `effects` | Vertex colors, checkerboard, six materials and all three effects scenes. The host compares the cube with and without B. |
 | `dual_screen`, `n64` | The radar touch moved and paused the moon. A resumed it. The N64 example showed both triangles and retained the lower swatches. |
-| `canvas`, `gba_native` | Six Canvas groups passed. All GBA groups passed, including the GPU pixel comparison. |
+| `canvas`, `gba_native` | Seven Canvas groups passed, including uploads below the size of a transfer. All GBA groups passed, including the GPU pixel comparison. |
 | `raster`, `snes` | Both raster displays showed success. All nine SNES groups passed. Audio uses generated samples. |
 | `quads`, `snes_train` | 226 of 226 probes and 96,000 of 96,000 pixels per eye. |
 | `contracts`, `lua50_benchmark` | Zero ARM contract failures, including 4-bit and 8-bit DS text. All callback totals matched across seven rounds of 65,536 calls. |
 | `doom_native`, `offscreen` | Branches, ACSe match and resume, opacity, masks, retained plane and layers passed. The LCD stayed unchanged with both queue sizes. |
-| `lighting`, `hd_device` | Compact, automatic and restart passed. Two 40-step runs each processed 38 sun steps with no lost draws. Lamp output changed. The second run did not reduce available linear memory. |
+| `lighting`, `hd_device` | Compact, automatic and restart passed. Two 40-step runs each processed 38 sun steps with no lost draws. Lamp output changed. The second run did not reduce available linear memory. A session that held a picture for 600 refreshes stopped in 50 ms. Late calls and old depth questions had no effect. |
 | `ownership` | Two rounds switched between five queue owners. A second start was rejected, and a mismatched shutdown kept the current claim. |
 | `throughput_scalar`, `throughput` | All four checksums matched. See the measurements below. |
 
@@ -133,3 +137,7 @@ Measure Old and New 3DS separately in the same scenes. Exercise HOME, lid sleep,
 low-memory fallback, recovery during transfers, prolonged stereo use and audible output.
 Record build and GPU time, late refreshes, peaks and memory after repeated restarts.
 None of the emulator measurements above establishes a physical frame-rate improvement.
+
+Also draw `canvas` and `offscreen` on a console. Their small uploads use the copy unit, because notes
+of the 3dbrew wiki and the code of two other projects give a minimum output of 64 × 64 pixels for the
+display transfer unit. An emulator does not have this limit. We did not measure it ourselves.

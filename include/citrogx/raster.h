@@ -52,6 +52,8 @@ bool cgxTextureInit(CgxTexture* texture, unsigned width, unsigned height, GPU_TE
 void cgxTextureFree(CgxTexture* texture);
 // Supply valid, cache-clean GX buffers, dimensions and flags as for
 // GX_DisplayTransfer. Outside a frame this call waits for completion.
+// The destination needs 64 x 64 pixels or more. A smaller transfer can stop
+// the GPU of a console, so this call rejects it.
 bool cgxTransfer(const void* source, uint32_t sourceDim, void* destination, uint32_t destinationDim,
                  uint32_t flags);
 

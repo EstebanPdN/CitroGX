@@ -65,7 +65,7 @@ Omit both the keyword and its argument for optional `LAYOUT` or `OUT`. Output de
 3. In the target's `FFunctionBuildList::Build`, after `VMFunction::CreateRegUseInfo()`, skip abstract entries as above and call `item.Function->BindNativeBody()` before publishing the functions. Simple returns bind to typed callbacks. The general matcher checks the operation sequence, every jump displacement and the result count of every call. Only operands and constants belonging to the target are used.
 4. Route script calls through the bound `ScriptCall` pointer. Keep direct calls to native engine methods. Treat an unbound call as a fatal error. Remove lazy compilation and interpreter fallback. A caller may discard a result by providing a null destination, as the status bar does for `FlushNotify`.
 5. In `p_acs.cpp`, include [acs_modules.inc](../../include/citrogx/doom/gzdoom/acs_modules.inc) after the behavior types. Remove stale entries from `NativeACSModules` on load and destruction. Before mutating the object, store each positive `MatchNativeACS(object, len)` result under its `FBehavior*`. In `DLevelScript::RunScript`, keep state checks and stack setup. Replace the interpreter loop with [acs_run.inc](../../include/citrogx/doom/gzdoom/acs_run.inc). Place `acs_native_done:` immediately before the existing cleanup.
-6. Preserve suspended scripts' offsets across ticks. The generated switch selects a module and a checked entry or resume point. A delay exits the body until the scheduler resumes it. Modified objects and unknown running entries cannot execute through the native adapter.
+6. Preserve suspended scripts' offsets across ticks. The generated switch selects a module and a checked entry or resume point. A delay exits the body until the scheduler resumes it. A line special such as `ACS_Execute` can also suspend the script that calls it. The generator makes a resume point after each `LSPEC` operation that leaves an empty stack. Modified objects and unknown running entries cannot execute through the native adapter.
 
 The generator checks jump targets, call descriptors and ACS stack merges. The supported ACS format is compact enhanced ACSe. Indirect VM jumps, unsupported exception instructions and ACS function tables require additional work. The E5 build excludes FraggleScript. A new package needs a new export, conversion and verification. The inventory covers the operations observed in E5, without claiming support for every GZDoom version or mod.
 
@@ -76,6 +76,7 @@ Use `citrogx::doom` in the following examples. Both surface builders return an o
 | Source draw | Native state |
 |---|---|
 | Sky, solid world and cutouts | `worldSurface(WorldMaterial)` selects depth tests, depth writes, mask rejection and fog. Draw the sky first. |
+| Masked walls and sprites in full fog | The alpha test reads only the texture. The vertex alpha holds the fog, and it can be zero. |
 | Translucent, additive and stencil sprites | Set `style` and `alpha`. The alpha test sees the mask before constant opacity is applied. Sort blended sprites back to front. |
 | Canvas, Image, NoTexture and Normal | `screenSurface` selects a copy, modulated texture or vertex color with depth disabled. |
 | Stencil, Opaque, Inverse and InvertOpaque | Keep the mask, ignore texture alpha or invert texture RGB as selected. |

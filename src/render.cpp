@@ -1,4 +1,5 @@
 #include "citrogx/hand.hpp"
+#include "citrogx/detail/transfer.hpp"
 #include "citrogx/cadence.hpp"
 #include "citrogx/zone.hpp"
 #include "citrogx/audit.hpp"
@@ -283,6 +284,18 @@ void drawSlowly(unsigned picture) {
     std::free(cost);
 }
 
+// The transfer unit cannot take fewer rows than this. Tile them in place for the copy unit.
+void tilePlane(u32* rows, unsigned count) {
+    static u32 strip[256 * 8]; // Only the builder uses it.
+    if (detail::transfers(256, count)) {
+        return;
+    }
+    for (unsigned y = 0; y < count; y += 8, rows += std::size(strip)) {
+        std::memcpy(strip, rows, sizeof strip);
+        detail::tile(rows, strip, 256, 8, [](u32 texel) { return texel; });
+    }
+}
+
 void work(void*) {
     Painter painter(gFixed);
     gVideo = &painter.video();
@@ -296,6 +309,9 @@ void work(void*) {
             return;
         }
         const Record& r = gRecords[n % kSteps];
+        if (r.plane) {
+            tilePlane(static_cast<u32*>(r.plane), r.rows);
+        }
         device::flush(r.vertexStart(), r.vertexSize());
         for (unsigned part = 0; part < r.pictures; ++part) {
             const unsigned picture = r.firstPicture + part;

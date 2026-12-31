@@ -1,5 +1,6 @@
 // src/device.hpp on a computer. The software PICA200 completes each frame inside submit().
 #include "citrogx/detail/queue.hpp"
+#include "citrogx/detail/transfer.hpp"
 #include "citrogx/render.hpp"
 #include "bottom.hpp"
 #include "picture.hpp"
@@ -364,7 +365,11 @@ void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part*
     if (const auto& p = parts[0]; p.plane) {
         const u32 size = (p.rows << 16) | 256;
         const u32 out = gCopies[unsigned(Copy::Sharp)].color + p.firstRow * 1024;
-        gGpu->job({kTransferJob, physical(p.plane), out, size, size, 2, 0, 0});
+        if (detail::transfers(size)) {
+            gGpu->job({kTransferJob, physical(p.plane), out, size, size, 2, 0, 0});
+        } else {
+            copyBytes(physical(p.plane), out, p.rows * 1024);
+        }
     }
     for (unsigned i = 0; i < loadCount; ++i) {
         copyBytes(physical(loads[i].from), loads[i].to, loads[i].bytes);

@@ -4,7 +4,7 @@
 #include "../common/pixel_text.hpp"
 
 namespace {
-constexpr unsigned side = 64;
+constexpr unsigned side = 64, stripRows = 16;
 constexpr u32 colors[] = {0xff0000ff, 0x00ff00ff, 0x0000ffff, 0xffff00ff}; // RGBA8
 constexpr u16 packed[] = {0xf801, 0x07c1, 0x003f, 0xffc1};                 // RGBA5551
 constexpr u32 black = 0x00010001;
@@ -18,11 +18,14 @@ struct Data {
     alignas(128) u16 tiles[128 * 128];
     u32 corrected[side * side];
     u16 blend[128 * 128];
+    u32 strip[side * stripRows]; // One color for each pixel, below the size of a transfer.
+    u32 whole[side * side];
+    u16 small[2][side * side];
 };
 Data* data;
-CgxImage top{}, bottom{}, atlas{}, picture{}, converted{};
-enum Check { UV, Scissor, Stencil, Depth, ABGR, Blend, Count };
-constexpr const char* labels[] = {"UV", "SCISSOR", "STENCIL", "DEPTH", "ABGR", "BLEND"};
+CgxImage top{}, bottom{}, atlas{}, picture{}, converted{}, strips[2]{}, tiny{};
+enum Check { UV, Scissor, Stencil, Depth, ABGR, Blend, Small, Count };
+constexpr const char* labels[] = {"UV", "SCISSOR", "STENCIL", "DEPTH", "ABGR", "BLEND", "SMALL"};
 bool pass[Count];
 
 unsigned quadrant(unsigned x, unsigned y) {
@@ -33,6 +36,9 @@ bool prepare() {
     for (unsigned i = 0; i < side * side; ++i) {
         data->source[i] = colors[quadrant(i % side, i / side)];
         data->reversed[i] = __builtin_bswap32(data->source[i]);
+    }
+    for (unsigned i = 0; i < side * stripRows; ++i) {
+        data->strip[i] = (i % side * 4) << 24 | (i / side * 16) << 16 | (255 - i % side * 4) << 8 | (i & 1 ? 255 : 0);
     }
     // Quad 0 spans the upper left quadrant and samples the whole atlas.
     // The others fill the target with green, blue or yellow at distinct depths.
@@ -112,6 +118,21 @@ bool checkFactors() {
            cgxCanvasReadback(&picture, data->blend);
 }
 
+// Replace the first rows of three images. The CPU tiles these pictures, and the copy unit moves them.
+bool drawStrips() {
+    return cgxCanvasUpload(&atlas, data->strip, side, stripRows) && cgxCanvasReadback(&atlas, data->whole) &&
+           cgxCanvasUpload(&strips[0], data->strip, side, stripRows) &&
+           cgxCanvasReadback(&strips[0], data->small[0]) &&
+           cgxCanvasUpload(&strips[1], data->strip, side, stripRows) &&
+           cgxCanvasReadback(&strips[1], data->small[1]);
+}
+
+// The transfer unit cannot read this image back. The call must discard the frame.
+bool rejectsTinyReadback() {
+    return cgxCanvasBegin(false) && cgxCanvasUpload(&tiny, data->strip, 8, 8) &&
+           !cgxCanvasReadback(&tiny, data->whole) && !cgxCanvasEnd();
+}
+
 bool render() {
     if (!cgxCanvasBegin(false)) {
         return false;
@@ -121,13 +142,15 @@ bool render() {
                           geometry() && cgxCanvasUpload(&atlas, data->reversed, side, side) &&
                           cgxCanvasTarget(&converted, false, true, 0) &&
                           cgxCanvasQuad(&atlas, full, full, false, true, 0) &&
-                          cgxCanvasReadback(&converted, data->corrected);
+                          cgxCanvasReadback(&converted, data->corrected) && drawStrips();
     const bool submitted = cgxCanvasEnd();
     cgxCanvasWait();
     return recorded && submitted &&
            R_SUCCEEDED(GSPGPU_InvalidateDataCache(data->blend, sizeof(data->blend))) &&
            R_SUCCEEDED(GSPGPU_InvalidateDataCache(data->tiles, sizeof(data->tiles))) &&
-           R_SUCCEEDED(GSPGPU_InvalidateDataCache(data->corrected, sizeof(data->corrected)));
+           R_SUCCEEDED(GSPGPU_InvalidateDataCache(data->corrected, sizeof(data->corrected))) &&
+           R_SUCCEEDED(GSPGPU_InvalidateDataCache(data->whole, sizeof(data->whole))) &&
+           R_SUCCEEDED(GSPGPU_InvalidateDataCache(data->small, sizeof(data->small)));
 }
 
 void check(bool valid) {
@@ -156,6 +179,14 @@ void check(bool valid) {
             const bool back = x >= 22 && x < 58 && y >= 22 && y < 58;
             pass[Depth] &= row[64 * 128 + 64] == (front ? packed[2] : back ? packed[3] : 1);
             pass[ABGR] &= data->corrected[y * side + x] == colors[q];
+            const unsigned n = y * side + x;
+            const u32 p = y < stripRows ? data->strip[n] : data->reversed[n];
+            pass[Small] &= data->whole[n] == p;
+            if (y < stripRows) {
+                const u32 r = p >> 24, g = p >> 16 & 255, b = p >> 8 & 255;
+                pass[Small] &= data->small[0][n] == (r >> 3 << 11 | g >> 3 << 6 | b >> 3 << 1 | (p >> 7 & 1)) &&
+                               data->small[1][n] == (r >> 3 << 11 | g >> 2 << 5 | b >> 3);
+            }
         }
     }
 }
@@ -173,7 +204,7 @@ bool display(bool valid, bool all) {
          cgxCanvasPresent(&top, true) && cgxCanvasTarget(&bottom, true, true, 0x101728ff) &&
          pixelText(20, 14, 4, "CANVAS", ink);
     for (unsigned i = 0; i < Count; ++i) {
-        const float y = 44 + i * 27;
+        const float y = 42 + i * 24;
         ok = ok && pixelText(20, y, 4, labels[i], ink) &&
              pixelText(240, y, 4, pass[i] ? "PASS" : "FAIL", pass[i] ? good : bad);
     }
@@ -190,7 +221,10 @@ int main() {
     const bool ready = running && data && prepare() &&
                        cgxImageInit(&atlas, side, side, CGX_RGBA8, true, false) &&
                        cgxImageInit(&picture, 128, 128, CGX_RGBA5551, true, true) &&
-                       cgxImageInit(&converted, side, side, CGX_RGBA8, true, false);
+                       cgxImageInit(&converted, side, side, CGX_RGBA8, true, false) &&
+                       cgxImageInit(&strips[0], side, side, CGX_RGBA5551, true, false) &&
+                       cgxImageInit(&strips[1], side, side, CGX_RGB565, true, false) &&
+                       cgxImageInit(&tiny, 8, 8, CGX_RGBA8, false, false);
     bool retest = true, all = false;
     while (running && aptMainLoop()) {
         hidScanInput();
@@ -201,6 +235,7 @@ int main() {
         if (retest || (keys & KEY_A)) {
             const bool valid = ready && render();
             check(valid);
+            pass[Small] &= valid && rejectsTinyReadback();
             all = true;
             for (bool result : pass) {
                 all &= result;
@@ -211,6 +246,9 @@ int main() {
         gspWaitForVBlank();
     }
     cgxCanvasWait();
+    cgxImageFree(&tiny);
+    cgxImageFree(&strips[1]);
+    cgxImageFree(&strips[0]);
     cgxImageFree(&converted);
     cgxImageFree(&picture);
     cgxImageFree(&atlas);

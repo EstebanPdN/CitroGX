@@ -1,4 +1,5 @@
 #include <citrogx/detail/queue.hpp>
+#include <citrogx/detail/transfer.hpp>
 #include <citrogx/ds/video.hpp>
 #include <citrogx/commands.hpp>
 #include <atomic>
@@ -294,7 +295,7 @@ bool transfer(const FrameBuf* frame, gfxScreen_t screen, gfx3dSide_t side, u32 f
 }
 
 bool syncTransfer(u32* src, u32 srcDim, u32* dst, u32 dstDim, u32 flags) noexcept {
-    if (!commands || recording || open || !src || !dst || !idle()) {
+    if (!commands || recording || open || !src || !dst || !citrogx::detail::transfers(dstDim) || !idle()) {
         return false;
     }
     gxCmdQueueStop(&primary);

@@ -320,9 +320,10 @@ void keepUpper();
 // The last complete picture: 320 columns of 240 RGB565 pixels each, from bottom to top. Can be null.
 const std::uint16_t* lowerPicture();
 
-// Write rows of 256 RGBA8 pixels (0xRRGGBBAA). The transfer unit tiles these
+// Write rows of 256 RGBA8 pixels (0xRRGGBBAA). The engine puts them as tiles
 // into Copy::Sharp before the first draw. Unchanged rows persist. Use one
 // range per single-picture step, both values multiples of eight within 512.
+// The transfer unit tiles 64 rows or more. The worker tiles a smaller range.
 // Returns null on invalid input, duplicate requests or step storage exhaustion.
 // Do not use Copy::Sharp for other work while retaining this plane.
 std::uint32_t* planeRows(unsigned firstRow, unsigned rows);

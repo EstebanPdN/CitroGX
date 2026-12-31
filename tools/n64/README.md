@@ -38,6 +38,17 @@ Open `build-3ds/n64.3dsx`. The left triangle is red. The right triangle has a re
 2. Select `Microcode::Fast3D`, `F3DEX` or `F3DEX2`. Call `Converter::list` for each static root. Include the geometry flags of the caller and, when necessary, the address of the preceding list. Leave `anyOrder` false unless depth and blending permit regrouping.
 3. Call `report`. Resolve warnings before export. The writer returns false if any remain. Split a model if it uses more than 20 distinct affine transforms. Use `material` for a state used with dynamic vertices.
 4. Call `write` to make a binary pack and C tables. Pass a name and model number for each exported list. Compile the tables once. Keep the pack with the tables from the same conversion. Each exported static model has a companion `NAME_matrices` array of 3 × 4 transforms. Supply these or their animated replacements in a pose.
+5. If the game must not compile tables, call `writePack` instead. It writes one file with the materials, combiners and lists inside. A list gets the number of its place in the argument. `extra` holds bytes of your own, for example the poses and the names. This file does not include the `NAME_matrices` arrays.
+
+```cpp
+#include "fast3d.hpp"
+
+bool exportShip(fast3d::Converter& build, fast3d::Address body, fast3d::Address wings) {
+    const unsigned lists[]{build.list(body, {}), build.list(wings, {})}; // Numbers 0 and 1 in the pack.
+    build.report(stderr);
+    return build.writePack("ship.bin", {lists[0], lists[1]});
+}
+```
 
 | Source operation | Converted data or draw |
 | --- | --- |
@@ -49,6 +60,16 @@ Open `build-3ds/n64.3dsx`. The left triangle is red. The right triangle has a re
 | Primitive, environment and fog colors | Material constants or values from the draw state |
 
 This covers a subset of each microcode. One directional light, one sampled texture per material and six stages are available. The converter accepts model matrix pushes, multiplication, loads and pops. Supply the camera projection separately. Arbitrary RDP operations and YUV need preparation by the port. The edge test, linear filtering and decal bias approximate original hardware behavior. Check each game against reference pictures.
+
+The state words decide more than the mode of a draw. The converter follows these rules of the RDP and the RSP:
+
+- One-cycle mode uses the second half of the combiner word. It cannot read COMBINED.
+- Flat shading gives the triangle the color of its first vertex. The Fast3D microcode names this vertex with the flag of the command. With light, the normal of the vertex counts.
+- `gSPModifyVertex` changes S and T after the scale of the texture. The converter divides them by this scale.
+- `gDPLoadBlock` with a line step of zero needs data whose odd rows already have exchanged halves. The converter puts them back in sequence.
+- A tile that was loaded with 8-bit texels can hold a 4-bit image.
+- Extra levels count only while texture LOD is on.
+- A combiner that reads no texel needs no image, even if the texture is on.
 
 ## Select the output for each root
 
@@ -76,7 +97,7 @@ fast3d::CollisionGeometry collect(const fast3d::Source& source, fast3d::Address 
 
 Initialize GSP before `citrogx::n64::start`. Put the pack in 128-byte aligned linear memory. Check the actual file length against the header before opening it, and flush CPU writes. Use `open(bank, pack, tables)` for the generated tables or `open(bank, pack)` for a pack with embedded records. Use only trusted, validated inputs. The loader checks layout and table ranges, but does not inspect every index or GPU command.
 
-Set the camera, viewport and scissor inside a step. Give `n64::draw` a pose and a state. The recorder copies the state. Keep borrowed meshes, poses, materials and images alive through the GPU work. A list with `N64_LOOSE` needs vertices from the port. Obtain its indices with `indices` and use the dynamic draw overload.
+Set the camera, viewport and scissor inside a step. Give `n64::draw` a pose and a state. The recorder copies the state. You can also draw into a 128 × 128 layer after `beginLayer()`. A layer has no depth buffer, so sort the parts, and it keeps the alpha of each draw. Keep borrowed meshes, poses, materials and images alive through the GPU work. A list with `N64_LOOSE` needs vertices from the port. Obtain its indices with `indices` and use the dynamic draw overload.
 
 For dynamic effects, set scroll offsets in the state. For a screen inside the scene, select cells from a soft picture copy with `N64_PICTURE`. Use `lowerScreen` and `upperScreen` for the second LCD. Call `keepUpper` for a step that only updates the lower screen.
 
@@ -94,5 +115,5 @@ a warning and block export.
 
 Use `n64::startSpecialized()` to upload a separate path for each of the eight combinations
 of lighting, reflection and fog. Use `n64::start()` for the smaller upload. Both accept
-the same version 2 packs. Rebuild older tools that link just `fast3d.cpp` against
-`CitroGX::Fast3D` to include material, image and package support.
+the same version 2 packs. Older tools compiled only `fast3d.cpp`. They must now link
+`CitroGX::Fast3D`, or compile `fast3d.cpp`, `materials.cpp`, `textures.cpp` and `pack.cpp` together.

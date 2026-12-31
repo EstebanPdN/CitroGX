@@ -75,7 +75,9 @@ struct Part {
     u16 first, columns; // Screen columns in multiples of eight for ReadDepth.
     const u32* audit{}; // Optional reference copy for diagnostics.
     bool bottom{};      // Source for a read after this list.
-    const void* plane{}; // Optional linear RGBA8 rows, before the first list.
+    // Optional RGBA8 rows, before the first list. They are linear if detail::transfers(256, rows).
+    // If not, they are tiled.
+    const void* plane{};
     unsigned firstRow{}, rows{};
 };
 constexpr unsigned kMostParts = 8;

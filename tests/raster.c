@@ -2,7 +2,7 @@
  * Two extra bars on the bottom display report tint and RGB5. Press START to exit. */
 #include <citrogx/raster.h>
 
-enum { TextureWidth = 64, TextureHeight = 32, Pass = 63 };
+enum { TextureWidth = 64, TextureHeight = 64, Pass = 63 };
 static const uint16_t rgb565[] = {0xf800, 0x07e0, 0x001f, 0xffff};
 static const uint32_t argb[] = {0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffffff};
 static const uint32_t tint[] = {0xff000000, 0xff424142, 0xff848284, 0xffc6c3c6, 0x0042a2e7, 0xffffffff};

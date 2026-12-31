@@ -63,6 +63,61 @@ A nonzero `Surface::blendColor` supplies the entire PICA constant in `0xAABBGGRR
 order. When it is zero the writer uses `blendAlpha` in the top byte. Set both fields
 to zero for a transparent black constant. Color and mask alpha remain separate.
 
+## Correct thin and adjacent geometry
+
+Two helpers work with both scene renderers and with your own vertices. Neither one changes a shader
+or the format of a file.
+
+| Fault in the picture | Helper | When to call it |
+|---|---|---|
+| A far rope, ribbon or trail falls apart into dots | [thin_band.hpp](../include/citrogx/thin_band.hpp) | For each pair of edge vertices, before the draw |
+| Single pixels of the background show between two shapes of one model | [seams.hpp](../include/citrogx/seams.hpp) | Once for each rigid, opaque shape, in the converter or after the load |
+
+The PICA200 draws a pixel only if a triangle covers its center. `thin::widen()` moves the two edges
+of a band apart until it is 1.25 pixels wide. It returns a factor for the alpha of both vertices, so
+the band keeps its total light. Draw the band with alpha blending.
+
+```cpp
+#include <citrogx/hd.hpp>
+#include <citrogx/thin_band.hpp>
+
+// Two edges at one place of a ribbon, relative to the snapped origin of the camera.
+void drawEdge(render::Vertex& left, render::Vertex& right, const float (&along)[3]) {
+    citrogx::thin::Lens lens{};
+    if (!render::lens(lens.eye, lens.ahead, lens.pixel)) return;
+    const float alpha = citrogx::thin::widen(left, right, along, lens);
+    left.color[3] = std::uint8_t(left.color[3] * alpha);
+    right.color[3] = std::uint8_t(right.color[3] * alpha);
+}
+```
+
+Without the HD renderer, fill `Lens` from the camera. For a perspective matrix, `pixel` is
+`2 / (projection[1][1] * height)`.
+
+Two shapes can have the same corner and a different origin. The vertex program rounds the two sums
+in two ways, and some pixels then lie in neither shape. `seams::close()` moves the open edges
+outwards in their own plane by 1/3000 of half the size of the shape. The least distance is 0.06 units
+and the largest is 0.5 units. `seams::grow()` then adjusts the boxes that the engine uses to skip a shape.
+
+```cpp
+#include <citrogx/native_format.h>
+#include <citrogx/seams.hpp>
+
+#include <cstdint>
+#include <vector>
+
+// `clusters` points to the first cluster of this shape, or is null.
+void closeShape(void* base, citrogx::native::Shape& shape, citrogx::native::Cluster* clusters) {
+    if (!citrogx::seams::concerns(shape)) return;
+    std::vector<std::uint32_t> memory((citrogx::seams::roomFor(shape) + 3) / 4);
+    if (citrogx::seams::close(base, shape, memory.data())) citrogx::seams::grow(shape, clusters);
+}
+```
+
+Call it before `fileLoaded()`, then flush the CPU cache. Do not use it for translucent shapes, because
+a line shows where two of them lie over each other. It ignores skinned shapes. The
+[test](../tests/seams.cpp) counts the open pixels of generated shapes before and after the call.
+
 ## Select the Wind Waker renderer
 
 Enable the optional backend before adding the project. The top-level example build
@@ -112,10 +167,15 @@ bool beginScene(const render::Hd& light, citrogx::hd::Plan& plan) {
    for scenery occlusion and `forgetScenery()` before releasing a room. Optional joint
    bounds can reject an entire skinned group. Measure that extra CPU cost in your scene.
 5. Use `render::brighten()` before the interface when gain, glow or corner shading is
-   enabled. Call `render::endStep()`. Check `numbers().lost`, `numbers().crooked`
+   enabled. In a room with lava, set `Hd::molten` from 0 to 1 for a wider and warmer halo. Zero
+   keeps the usual glow. Call `render::endStep()`. Check `numbers().lost`, `numbers().crooked`
    and the displayed frame costs. Use `prepareSuspend()` before GPU handoff.
 6. Finish the last step and call `render::stop()`. Shutdown joins the map filtering
-   worker before freeing its backing storage. The LCD retains the last displayed slot.
+   worker before freeing its backing storage. The LCD retains the last displayed slot. You can
+   call `render::start()` again. The new session has no draws, cameras or answers of the last one.
+
+With sun maps, there is no separate memory for a copy of the depth. `Copy::Depth` then shows the
+depth only in the step that asks for it. Do not set `keep` to read it in a later step.
 
 The compact profile uses two recording slots, smaller command lists and the compact
 painter. It skips the extra hue tables and wide atlas. The automatic path on New 3DS

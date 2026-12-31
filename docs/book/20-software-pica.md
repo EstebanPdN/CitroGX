@@ -116,7 +116,7 @@ citrogx::host::gpu()->onFragment = [&](const pica::Fragment& f) {
 A chip with an incorrect list can stop, or it can show old data. The software gives a message:
 
 - `missing()` gives the functions of the chip that the software does not have, if a list uses them. Then the picture can be incorrect.
-- `broken()` gives the rules that a list does not obey. The next table shows them.
+- `broken()` gives the rules that a list or a transfer does not obey. The next table shows them.
 
 | Rule | Effect on the console |
 |---|---|
@@ -124,6 +124,7 @@ A chip with an incorrect list can stop, or it can show old data. The software gi
 | The texture cache is empty before a new image. | The texels of the old image |
 | The list flushes a target before a draw reads it. | Blocks with old pixels |
 | The texture cache is empty after the memory of an image changes. | The old image |
+| A transfer writes 64 × 64 pixels or more. | The GPU can stop. |
 
 *Table 20.3. The rules of `broken()`. The software has no caches. Thus its picture is correct, and only the message shows the fault.*
 

@@ -50,6 +50,7 @@ inline const native::Image* image(const Bank& bank, const N64Texture& texture) {
 const std::uint16_t* indices(const Bank& bank, const N64List& list);
 
 // Record one list. The renderer copies the state and borrows the bank, the list and the pose.
+// Between beginLayer() and picture(), it draws into the layer: without depth, and with the alpha of the draw.
 void draw(const Bank& bank, const N64List& list, const Pose* pose, const N64State& state);
 // Record vertices that the game made in this step. Use vertices<N64Vertex>() for them.
 // Without indices, each four vertices are a quad and the count is six for each quad.

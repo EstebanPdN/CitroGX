@@ -210,7 +210,7 @@ Use linear memory for CPU transfers, vertices and indices. Clean CPU writes befo
 
 An integer mixer can truncate a weighted sum where the normalized target rounds it. Two independent factors in `CgxPaint` select source and destination weights. Its optional RGB subtraction biases the source before blending. The combiner clamps at zero, so check the input palette and both ends of the range before using this adjustment. A single bias cannot reproduce arbitrary integer arithmetic.
 
-Build the 3DS example with `cmake --build build-3ds --target canvas_3dsx`. The [example](../../examples/canvas/main.cpp) makes all its inputs in memory and checks 21,504 pixel values. The lower screen reports UV, scissor, stencil, depth, ABGR and blend results. Press A to repeat or START to exit.
+Build the 3DS example with `cmake --build build-3ds --target canvas_3dsx`. The [example](../../examples/canvas/main.cpp) makes all its inputs in memory and checks 27,648 pixel values. The lower screen reports UV, scissor, stencil, depth, ABGR, blend and small upload results. Press A to repeat or START to exit.
 
 ## Apply the canvas to a GBA port
 

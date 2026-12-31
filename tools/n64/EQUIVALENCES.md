@@ -24,20 +24,20 @@ The following table covers the **28 command IDs** observed in the port's stock d
 | BA | Other mode high | Update only the selected cycle, sampler or palette bits |
 | BB | Texture | Preserve S/T scale and tile selection. An inactive LOD level does not request mipmaps. [Matched trilinear pairs](README.md#authored-trilinear-pairs) use one native mip chain |
 | BC | Move word | Set light count or signed fog factors. Fixed-point perspective normalization has no GPU work |
-| BF | One triangle | Emit one index triple after resolving vertex slots |
+| BF | One triangle | Emit one index triple after resolving vertex slots. In Fast3D, the flag selects the vertex of a flat triangle |
 | C0 | RDP no-op | No output |
 | E6 | Load sync | Ordering in the offline texture upload sequence |
 | E7 | Pipe sync | Ordering in the offline state sequence |
 | E8 | Tile sync | Ordering in the offline tile sequence |
 | F0 | Load TLUT | Track individual RGBA5551 or IA16 entries. CI4 selects a bank, CI8 selects individual entries |
 | F2 | Tile size | Bounds, texel origin and texture coordinate offsets |
-| F3 | Load block | Copy a range into the host texture memory image. Partial writes preserve adjacent data |
+| F3 | Load block | Copy a range into the host texture memory image. Partial writes preserve adjacent data. With a line step of zero, the halves of the odd rows are already exchanged in the data. The converter puts them back |
 | F5 | Set tile | Format, stride, address, palette, wrap, mirror, clamp, mask and shift |
 | F6 | Fill rectangle | Use `Converter::rectangles` to obtain a box for a native fill or depth clear |
 | F7 | Fill color | Keep the fill word with the rectangle. The producer selects the target format |
 | F8 | Fog color | Material or per-draw fog color and a final combiner stage |
 | FA | Primitive color | Material-owned color or per-draw primitive binding |
-| FC | Combine | One or two cycles reduced to at most six PICA200 texture environment stages |
+| FC | Combine | One or two cycles reduced to at most six PICA200 texture environment stages. One-cycle mode reads the second half |
 
 The standard readers also accept direct list, vertex, light and texture addresses. Fast3D triangle indices use units of ten. F3DEX and F3DEX2 use units of two. F3DEX2 has its own vertex, triangle, geometry, matrix, list and end opcodes. Its two-word quadrangle retains both ordered triangles. A packed B5 with zero payload in the first word uses the four-corner convention above.
 
@@ -49,18 +49,18 @@ Most dynamic drawing code in a port has access to the intended values before it 
 | --- | --- | --- |
 | `gSPDisplayList`, branch, offset, end | `Converter::list`, `n64::draw` | Supply an entry address and the state inherited from earlier lists |
 | `gSPVertex`, `gSP1Triangle`, `gSP2Triangles`, quadrangle | Prepared model parts or `vertices<N64Vertex>` and the indexed draw overload | Supply dynamic vertices when a list contains only indices |
-| `gSPModifyVertex` | Bake S/T or unlit RGBA edits at import | Supply screen-position changes as dynamic vertices |
+| `gSPModifyVertex` | Bake S/T or unlit RGBA edits at import. S and T are divided by the texture scale | Supply screen-position changes as dynamic vertices |
 | `gSPMatrix`, `gSPPopMatrix`, push, multiply | [ModelStack and compose](../../include/citrogx/n64_transform.hpp), `Pose` | Split at 20 matrices per draw. Keep pose data alive until the worker finishes |
 | Projection matrix, `gSPPerspNormalize`, clip ratio | `clipDepth`, `camera`, `flat`, native frustum checks | Set the camera and projection. Port any nonstandard clip volume explicitly |
 | `gSPViewport`, `gDPSetScissor` | [Screen::viewport and Screen::scissor](../../include/citrogx/n64_rect.hpp) | Map logical bounds to the selected LCD and set the clip |
-| `gSPSetGeometryMode`, `gSPClearGeometryMode` | Material flags, cull mode and `N64State::mirrored` | Set the mirror flag for instances that reverse winding |
+| `gSPSetGeometryMode`, `gSPClearGeometryMode` | Material flags, cull mode and `N64State::mirrored`. `G_TEXTURE_GEN_LINEAR` uses the same mapping as `G_TEXTURE_GEN` | Set the mirror flag for instances that reverse winding |
 | `gSPNumLights`, `gSPLight`, `gSPSetLights1` | Ambient plus one directional light, latched at vertex load | Set per-draw lights when a model has no fixed light |
 | `gSPFogFactor`, `gSPFogPosition`, `gDPSetFogColor` | Projected depth, signed scale/start and fog color | Reserve one of the six stages for the mix |
 | `gDPSetOtherMode`, cycle, render mode, alpha compare, blend color | [RasterPolicy::Explicit](raster.hpp), `N64Pixel` | Supply inherited mode fields and threshold. Use `Layer` for applications with their own pass state |
 | `gDPSetDepthSource`, `gDPSetPrimDepth` | Rectangle depth metadata and [depth-only pixel state](../../include/citrogx/n64_rect.hpp) | Convert fixed depth to the selected projection. Meshes with a primitive depth source need a separate producer |
 | `gDPSetCombineMode`, `gDPSetCombineLERP`, primitive and environment colors | [Combiner compiler](materials.cpp), [stage encoder](../../include/citrogx/n64_combiner.hpp) | Choose per-draw or fixed constants, including independent RGB and alpha |
 | `gSPGrayscale`, grayscale color, two-color tint | [SpriteColor::LumaVertex, Interpolate, TintAndAdd and inverseTintCombiner](../../include/citrogx/n64_surface.hpp) | Supply vertex tint and primitive/environment colors |
-| `gDPLoadTextureBlock`, `gDPLoadMultiBlock`, tile loads, 4-bit forms | [Image and sampler conversion](textures.cpp) | Resolve resource bytes, tile origin and scale before submission |
+| `gDPLoadTextureBlock`, `gDPLoadMultiBlock`, the `S` forms, tile loads, 4-bit forms | [Image and sampler conversion](textures.cpp) | Resolve resource bytes, tile origin and scale before submission |
 | `gDPLoadTLUT_pal16`, `gDPLoadTLUT_pal256`, texture LUT | CI4 or CI8 palette selection and expansion | Supply every referenced entry. Missing entries fail the import |
 | `gSPTexture`, filter, animated tile size | Stored UV transform, `N64_POINTS`, `scrollBy`, `N64State::scroll` | Set changing offsets without editing the source list |
 | `gSPTextureRectangle`, flip, wide and image rectangles | [rect::texture](../../include/citrogx/n64_rect.hpp) with signed derivatives | Use a texture-only material for copy. Choose the widescreen anchors |
@@ -79,5 +79,7 @@ Most dynamic drawing code in a port has access to the intended values before it 
 - `n64_geometry` checks traversal order, repeated roots, flags, winding and independent surface metadata.
 - `n64_rect` checks signed texture coordinates, copy endpoints, flipped axes, depth clears and shared scissor boundaries.
 - `n64_surface` checks all 17 color presets, the three-stage tint and the five raster choices in both screen and world space.
+- `n64_paths` compares the eight vertex programs, the native mip pair and a draw into a layer.
+- `n64_pack` writes a pack with its own tables, opens it, draws it and rejects damaged copies.
 
 A command ID can encode many combinations. The inventory verifies which families the port uses. It does not certify every state combination or bit-exact rendering. A true second sampled image, non-affine model matrix, YUV, multi-light scene or signed intermediate that cannot survive PICA clamping needs a different authored draw. Unsupported operations produce a diagnostic or import error. The converter cannot write a pack while it has warnings.

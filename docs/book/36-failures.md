@@ -208,6 +208,7 @@ Some faults do not make an incorrect picture. The GPU stops, and you must start 
 | The stride of a vertex is the sum of its parts | [4](04-vertices.md) |
 | The address of an image is a multiple of 128 | [2](02-memory.md) |
 | A picture of 240 × 400 does not go to half its size with a transfer | [9](09-copies.md) |
+| A transfer writes 64 × 64 pixels or more | [9](09-copies.md) |
 | Images with four bits for each texel stay in linear memory | [19](19-texture-cache.md) |
 | No memory goes back to the program before the last job that reads it | [17](17-device.md) |
 

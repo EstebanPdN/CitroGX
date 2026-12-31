@@ -117,8 +117,9 @@ arguments must be multiples of eight. The range must be nonempty and fit
 inside the plane. Check the returned pointer before writing.
 
 Write 256 words per row, left to right, in `0xRRGGBBAA` order. The first
-word goes to column zero of `firstRow`. The GPU tiles the new rows before
-the first draw. Bind `planeImage()` to sample them with nearest filtering.
+word goes to column zero of `firstRow`. The engine tiles the new rows before
+the first draw. The transfer unit does this for 64 rows or more. The worker
+does it for a smaller range. Bind `planeImage()` to sample them with nearest filtering.
 The top left corner is (0, 1). The bottom edge of the first 16 rows is
 at *t* = 1 − 16/512.
 
@@ -183,6 +184,7 @@ This table gives the faults of copies that the two ports and other projects foun
 | A light line at the edge | The filter reads out of the picture | Read half a texel before the edge |
 | An incorrect copy on the console only | A target in the format RGB8 | Use RGBA8 for each target |
 | The console stops | A half-size transfer from 240 × 400 to 120 × 200 | Make the small picture with a draw |
+| The console can stop | A transfer that writes less than 64 × 64 pixels | Tile the picture with the CPU, then use a texture copy |
 | The system stops | A texture copy with a line below 192 bytes and a gap | Copy larger lines |
 
 *Table 9.3. Faults of copies and their corrections.*

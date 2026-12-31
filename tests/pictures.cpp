@@ -754,6 +754,30 @@ bool planeUpdatesOnlyRequestedRows() {
         CHECK(rejected);
     }
     static constexpr auto sample = look({{keep(Image0), keep(Image0)}});
+    // The transfer unit takes 64 rows. The worker tiles 56 of them after that. Both give the same rows.
+    for (const unsigned count : {64u, 56u}) {
+        bool recorded = false;
+        const auto p = host::draw([&] {
+            auto* rows = gx::planeRows(64, count);
+            for (unsigned i = 0; rows && i < count * 256; ++i) {
+                rows[i] = (i & 255) << 24 | (i >> 8) << 16 | count << 8 | 255;
+            }
+            pixelView();
+            auto read = surface(sample, pixels(Opaque, Opaque, NoDepth));
+            read.image[0] = gx::planeImage();
+            rectangle(read, 0, 0, 256, 64, .5f, {}, 0, 1.f - 64.f / 512, 1, 1.f - 128.f / 512);
+            recorded = rows != nullptr;
+        });
+        CHECK(recorded && p);
+        const auto image = screen();
+        for (unsigned y = 0; y < 64; ++y) {
+            for (unsigned x = 0; x < 256; ++x) {
+                CHECK(at(image, x, y) == (Rgba{std::uint8_t(x), std::uint8_t(y),
+                                               std::uint8_t(y < count ? count : 64), 255}));
+            }
+        }
+    }
+    CHECK(host::gpu()->broken().empty());
     for (unsigned pass = 0; pass < 2; ++pass) {
         bool recorded = false;
         const auto p = host::draw([&] {
