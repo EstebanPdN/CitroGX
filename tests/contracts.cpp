@@ -11,6 +11,7 @@
 #include "lua50_flow.hpp"
 #include "gx_geometry_contract.hpp"
 #include "gx_state_contract.hpp"
+#include "gx_alpha_contract.hpp"
 #include "gx_data_contract.hpp"
 #include "gx_context_contract.hpp"
 #include "lua50_host.hpp"
@@ -674,6 +675,7 @@ int main() {
     RUN(citrogx::test::lua50FlowContract);
     RUN(citrogx::test::gxGeometryContract);
     RUN(citrogx::test::gxStateContract);
+    RUN(citrogx::test::gxAlphaContract);
     RUN(citrogx::test::gxTransformContract);
     RUN(citrogx::test::gxTextureContract);
     RUN(citrogx::test::gxTilesContract);

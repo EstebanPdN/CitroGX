@@ -68,6 +68,28 @@ static_assert(checkDepth());
 
 PICA200 exposes one alpha test. `bindRaster` always writes a complete selection and returns an `AlphaRoute`. `Single` means the two comparisons reduce to one test or an unconditional pass. `FirstOnly` keeps the first test when a second test would be needed. `Compatibility` retains the historical single-comparison choice for the remaining lossy cases, such as OR with an unconditional pass and a nontrivial comparison. Applications requiring an exact result should use a temporary state and accept only `Single`.
 
+## Select an exact alpha comparison
+
+[exactAlpha](../include/citrogx/gx/alpha.hpp) resolves pairs of comparisons using two constexpr tables. The first table combines the results on five regions around the ordered reference values. The second selects a native PICA200 comparison after removing empty regions. When the references differ by two, the middle region contains just one alpha value, which can also be tested for equality or inequality. The selection uses integer lookups and has no per-pixel CPU loop.
+
+```cpp
+#include <citrogx/gx/alpha.hpp>
+
+constexpr bool selectTest() {
+    std::uint32_t word{};
+    // alpha > 10 AND alpha < 12 is equivalent to alpha == 11.
+    return citrogx::gx::exactAlpha(word, 4, 10, 0, 1, 12) &&
+           word == citrogx::native::alphaWord(citrogx::native::Compare::Equal, 11);
+}
+static_assert(selectTest());
+```
+
+The function returns false and preserves the destination for an invalid input or an expression requiring more than one PICA200 test. For example, the interval strictly between 10 and 13 contains two values. No single test can select that interval. A renderer must choose another path or report the unsupported draw.
+
+[Context::raster](../include/citrogx/gx/context.hpp) applies this exact selection to the remaining cases after `bindRaster`. The context also honors independent RGB and alpha masks. The lower-level `bindRaster` retains the color-write convention in the table above for existing ports. With either interface, check the returned route before submitting.
+
 ## Contract coverage
+
+The [alpha contract](../tests/gx_alpha_contract.hpp) checks all 256 input values for each of 25,600 combinations of ordered reference pairs, comparisons and joins. It checks both acceptance and rejection against the truth table. The ten reference values include endpoints, adjacent values, one-value gaps and wider gaps.
 
 The [GX state contract](../tests/gx_state_contract.hpp) compares all 1,120 material selections with independently encoded register words. It also checks invalid identifiers, invalid units, write masks, reversed depth, face culling, the four alpha operations, destination alpha, reverse subtraction and all 16 logic operations. The same function is checked with `static_assert` and is available to the contract runner.

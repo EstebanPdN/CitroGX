@@ -142,7 +142,7 @@ Use [texture::decode](../include/citrogx/gx/texture.hpp) for I4, I8, IA4, IA8, R
 
 | Entry point | Route | Behavior |
 | --- | --- | --- |
-| `GXSetAlphaCompare` | Limited | Preserve both tests. Inspect AlphaRoute before drawing. |
+| `GXSetAlphaCompare` | Limited | Use [exact selection](gx-state.md#select-an-exact-alpha-comparison) when representable. Inspect AlphaRoute before drawing. |
 | `GXSetBlendMode` | Native | Select a precomputed blend or logic operation when binding raster state. |
 | `GXSetColorUpdate` | Native | Select the RGB write mask. |
 | `GXSetAlphaUpdate` | Native | Select the alpha write mask. |

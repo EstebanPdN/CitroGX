@@ -143,6 +143,18 @@ inline bool gxContextContract() {
     if (c.raster(pixel) != AlphaRoute::Single) {
         return false;
     }
+    if (pixel.depth & native::kWriteAlpha) {
+        return false;
+    }
+    c.GXSetAlphaCompare(4, 10, 0, 1, 12);
+    if (c.raster(pixel) != AlphaRoute::Single ||
+        pixel.alphaTest != native::alphaWord(native::Compare::Equal, 11)) {
+        return false;
+    }
+    c.GXSetAlphaCompare(4, 10, 0, 1, 13);
+    if (c.raster(pixel) == AlphaRoute::Single) {
+        return false;
+    }
     uint32_t v[]{1, 2, 3};
     if (!c.GXBegin(geometry::Primitive::Triangles, 0, 3, v, sizeof v, 4)) {
         return false;

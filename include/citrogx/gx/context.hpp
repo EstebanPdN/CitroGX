@@ -2,6 +2,7 @@
 // binary compatibility. No guest addresses, FIFO instructions or hidden queue.
 #pragma once
 #include <citrogx/gx/state.hpp>
+#include <citrogx/gx/alpha.hpp>
 #include <citrogx/gx/geometry.hpp>
 #include <citrogx/gx/texture.hpp>
 #include <citrogx/gx/raster.hpp>
@@ -626,9 +627,18 @@ public:
         return materialStage(out, t.material, unit, t.chan != 255, literal);
     }
     AlphaRoute raster(native::PixelState& out) const {
-        return bindRaster(out, {s.cull, s.blend_type, s.blend_src, s.blend_dst, s.logic_op,
-                                s.color_update, s.alpha_update, s.z_enable, s.z_func, s.z_update,
-                                s.pixel_fmt, s.cmp0, s.ref0, s.cmp_op, s.cmp1, s.ref1});
+        const auto route =
+            bindRaster(out, {s.cull, s.blend_type, s.blend_src, s.blend_dst, s.logic_op, s.color_update,
+                             s.alpha_update, s.z_enable, s.z_func, s.z_update, s.pixel_fmt, s.cmp0,
+                             s.ref0, s.cmp_op, s.cmp1, s.ref1});
+        if (!s.alpha_update) {
+            out.depth &= ~native::kWriteAlpha;
+        }
+        if (route != AlphaRoute::Single &&
+            exactAlpha(out.alphaTest, s.cmp0, s.ref0, s.cmp_op, s.cmp1, s.ref1)) {
+            return AlphaRoute::Single;
+        }
+        return route;
     }
 };
 } // namespace citrogx::gx
