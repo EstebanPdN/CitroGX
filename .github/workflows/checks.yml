@@ -20,7 +20,8 @@ jobs:
         run: |
           cmake -S . -B build-host -G Ninja -DCITROGX_HOST_TESTS=ON -DCMAKE_BUILD_TYPE=Release
           # Require the picture target even if CMake cannot find picasso.
-          cmake --build build-host --target contracts fast3d pictures triangle cube materials effects
+          cmake --build build-host --target contracts pictures triangle cube materials effects
+          cmake --build build-host --target fast3d n64_geometry n64_rect n64_surface n64_commands
       - name: Check contracts, vertex programs and pictures
         run: ctest --test-dir build-host --output-on-failure --no-tests=error
       - name: Run the host examples
@@ -34,3 +35,11 @@ jobs:
           for file in libcitrogx.a triangle.3dsx cube.3dsx materials.3dsx effects.3dsx n64.3dsx; do
             test -s "build-3ds/$file"
           done
+      - name: Check the native N64 link
+        run: |
+          "$DEVKITPRO/devkitARM/bin/arm-none-eabi-nm" -C build-3ds/n64.elf > build-3ds/n64.symbols
+          grep -F 'citrogx::n64::draw(' build-3ds/n64.symbols
+          if grep -F 'fast3d::' build-3ds/n64.symbols; then
+            echo 'The host converter must not be linked into a 3DS program.'
+            exit 1
+          fi

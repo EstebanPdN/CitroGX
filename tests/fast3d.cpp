@@ -13,14 +13,21 @@ public:
         const bool ex2 = code_ == Microcode::F3DEX2;
         const Command end{ex2 ? 0xdf000000u : 0xb8000000u, 0};
         if (list == 1) { // Load three vertices and call the second list.
-            const Command words[]{
-                {ex2 ? 0x01003006u : code_ == Microcode::F3DEX ? 0x04000c2fu : 0x0420002fu, 4},
-                {ex2 ? 0xde000000u : 0x06000000u, 2}, end};
-            if (index < 3) return words[index];
+            const Command words[]{{ex2                         ? 0x01003006u
+                                   : code_ == Microcode::F3DEX ? 0x04000c2fu
+                                                               : 0x0420002fu,
+                                   4},
+                                  {ex2 ? 0xde000000u : 0x06000000u, 2},
+                                  end};
+            if (index < 3) {
+                return words[index];
+            }
         }
         if (list == 2) {
             if (!index) {
-                if (ex2) return {0x05000204, 0};
+                if (ex2) {
+                    return {0x05000204, 0};
+                }
                 return {0xbf000000, code_ == Microcode::F3DEX ? 0x000204u : 0x000a14u};
             }
             return end;
@@ -29,32 +36,49 @@ public:
             return index ? end : ex2 ? Command{0xd9ffffff, Smooth} : Command{0xb7000000, 0x200};
         }
         if (list == 7) { // Upload 256 colors and draw using CI4 palette 3.
-            const Command words[]{
-                {0xfd100000, 0x1000}, {0xf5100100, 7u << 24}, {0xf0000000, 7u << 24 | 255u << 14},
-                {0xfd40000f, 0x2000}, {0xf5400000, 7u << 24}, {0xf3000000, 7u << 24 | 15u << 12},
-                {0xf5400200, 3u << 20}, {0xf2000000, 15u << 14}, {0xbb000001, 0xffffffff},
-                {0x06000000, 1}, end};
-            if (index < sizeof words / sizeof words[0]) return words[index];
+            const Command words[]{{0xfd100000, 0x1000},
+                                  {0xf5100100, 7u << 24},
+                                  {0xf0000000, 7u << 24 | 255u << 14},
+                                  {0xfd40000f, 0x2000},
+                                  {0xf5400000, 7u << 24},
+                                  {0xf3000000, 7u << 24 | 15u << 12},
+                                  {0xf5400200, 3u << 20},
+                                  {0xf2000000, 15u << 14},
+                                  {0xbb000001, 0xffffffff},
+                                  {0x06000000, 1},
+                                  end};
+            if (index < sizeof words / sizeof words[0]) {
+                return words[index];
+            }
         }
-        if (list == 5) return index ? end : Command{0xab000000, 0};
+        if (list == 5) {
+            return index ? end : Command{0xab000000, 0};
+        }
         throw std::out_of_range("command");
     }
     Address resolve(u64 word) const override { return word; }
     SourceVertex vertex(Address address, unsigned index) const override {
-        constexpr SourceVertex v[]{
-            {{-84, -66, 0}, {}, {253, 76, 82, 255}},
-            {{84, -66, 0}, {}, {44, 229, 167, 255}},
-            {{0, 76, 0}, {}, {86, 132, 255, 255}}};
-        if (address != 4 || index >= 3) throw std::out_of_range("vertex");
+        constexpr SourceVertex v[]{{{-84, -66, 0}, {}, {253, 76, 82, 255}},
+                                   {{84, -66, 0}, {}, {44, 229, 167, 255}},
+                                   {{0, 76, 0}, {}, {86, 132, 255, 255}}};
+        if (address != 4 || index >= 3) {
+            throw std::out_of_range("vertex");
+        }
         return v[index];
     }
     SourceLight light(Address) const override { throw std::out_of_range("light"); }
     const u8* bytes(Address at, std::size_t n) const override {
         static constexpr u8 tile[8]{}, palette[32]{0xf8, 0x01};
-        if (at == 0x2000 && n == sizeof tile) return tile;
-        if (at == 0x1060 && n == sizeof palette) return palette;
+        if (at == 0x2000 && n == sizeof tile) {
+            return tile;
+        }
+        if (at == 0x1060 && n == 2) {
+            return palette;
+        }
         static constexpr u8 pixels[]{0xf8, 0x01, 0x07, 0xc1, 0x00, 0x3e};
-        if (at != 6 || n != sizeof pixels) throw std::out_of_range("texels");
+        if (at != 6 || n != sizeof pixels) {
+            throw std::out_of_range("texels");
+        }
         return pixels;
     }
     std::string name(Address at) const override { return std::to_string(at); }
@@ -64,12 +88,16 @@ private:
 };
 
 void require(bool ok, const char* message) {
-    if (!ok) throw std::runtime_error(message);
+    if (!ok) {
+        throw std::runtime_error(message);
+    }
 }
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 1 && argc != 3) return 2;
+    if (argc != 1 && argc != 3) {
+        return 2;
+    }
     for (auto code : {Microcode::Fast3D, Microcode::F3DEX, Microcode::F3DEX2}) {
         Triangle source(code);
         Converter build(source, code);
@@ -94,5 +122,7 @@ int main(int argc, char** argv) {
         }
         build.list(5, {});
         require(build.warnings() == 1, "unknown command went unnoticed");
+        require(!build.write("unused.bin", "unused.inc", {}, {}, {}),
+                "partial conversion was exported");
     }
 }

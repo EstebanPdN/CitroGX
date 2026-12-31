@@ -9,14 +9,18 @@
 
 #include "citrogx/n64.h"
 #include "citrogx/native_format.h"
+#include "citrogx/n64_transform.hpp"
+#include "citrogx/n64_rect.hpp"
+#include "raster.hpp"
 
 #include <array>
+#include <bitset>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
 #include <map>
 #include <string>
-#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace fast3d {
@@ -33,12 +37,14 @@ using Address = u64; // Zero is no address.
 
 struct Command {
     u32 high;
-    u64 low; // Wide enough for an address of this computer.
+    u64 low;          // Wide enough for an address of this computer.
+    u32 byteOffset{}; // Subrange of an external vertex or light resource.
 };
 struct SourceVertex {
     s16 place[3];
     s16 coordinate[2];
     u8 color[4];
+    u16 flags{}; // Retained for collision geometry.
 };
 struct SourceLight {
     u8 color[3];
@@ -78,6 +84,10 @@ struct ListOptions {
     // The list that the game always draws before this one, or zero. Some models set a light or a
     // texture in one list and use it in the next ones.
     Address before{};
+    // Optional caller vertices. The source supplies real data at this logical address.
+    Address vertices{};
+    unsigned firstVertex{}, vertexCount{}, firstSlot{};
+    auto operator<=>(const ListOptions&) const = default;
 };
 
 // Geometry modes, independent of the microcode.
@@ -93,11 +103,39 @@ enum Geometry : u32 {
     Smooth = 0x200000
 };
 
+// Direct output for a screen producer. Coordinates are quarter pixels.
+struct Rectangle {
+    citrogx::n64::rect::Box box{}, clip{};
+    citrogx::n64::rect::Tile tile{};
+    u32 fill{}, primitive{}, environment{};
+    u16 depth{};
+    u8 tileNumber{}, cycle{};
+    bool textured{}, clipped{}, depthTarget{}, primitiveDepth{};
+};
+
 class Converter {
 public:
-    Converter(const Source& source, Microcode microcode) : source_(source), code_(microcode) {}
+    Converter(const Source& source, Microcode microcode, RasterPolicy policy = RasterPolicy::Layer)
+        : source_(source), code_(microcode), policy_(policy) {}
 
     unsigned list(Address list, const ListOptions& options);
+
+    // Visit original faces in call order. Ignore GPU state and do not populate
+    // the model cache. A preceding list can fill the vertex cache without
+    // contributing any faces to the visitor.
+    using TriangleSink =
+        std::function<void(const SourceVertex&, const SourceVertex&, const SourceVertex&)>;
+    void geometry(Address list, const ListOptions& options, const TriangleSink& sink);
+    std::vector<Rectangle> rectangles(Address list, const ListOptions& options = {});
+    // The host can export the palette with its own animation data.
+    const std::vector<citrogx::Matrix>& matrices(unsigned index) const {
+        return lists_.at(index).matrices;
+    }
+    const std::vector<N64Vertex>& vertices(unsigned index) const { return lists_.at(index).vertices; }
+    const N64Material& look(unsigned index) const { return materials_.at(index); }
+    const N64Combiner& combiner(unsigned index) const { return combiners_.at(index); }
+    const N64Pixel& pixel(unsigned index) const { return pixels_.at(index); }
+
     // An image that the program uses by itself. The coordinates 0 to 1 cover width by height texels.
     unsigned image(Address pixels, Format format, Size size, unsigned width, unsigned height,
                    Address palette = 0);
@@ -119,7 +157,8 @@ public:
         unsigned number;
         unsigned left, top, width, height; // In texels of the image.
     };
-    // Write the GPU data and the tables for the program.
+    // Write GPU data and tables, including one NAME_matrices palette per static model.
+    // Returns false before opening the files if any conversion warnings remain.
     bool write(const std::string& pack, const std::string& tables, const std::vector<Name>& lists,
                const std::vector<Texture>& textures, const std::vector<Name>& materials) const;
     void report(std::FILE* to) const;
@@ -129,23 +168,29 @@ private:
     struct Load {
         Address from{};
         u32 bytes{};
-        u16 width{};      // Of the source image, for a tile of a larger image.
+        u16 width{}; // Of the source image, for a tile of a larger image.
         u8 size{};
         bool tile{};
         u16 left{}, top{}, right{}, bottom{};
         auto operator<=>(const Load&) const = default;
     };
     struct Corner { // A vertex with the state at the time of its load.
-        N64Vertex vertex{};
+        citrogx::Matrix transform{citrogx::n64::identity};
         SourceVertex source{};
         u32 geometry{};
         u16 scaleS{}, scaleT{};
-        int ambient{-1}, light{-1};
+        SourceLight diffuse{}, ambient{};
+        bool hasDiffuse{}, hasAmbient{};
+        unsigned lightCount{};
         bool set{};
     };
     struct State {
         u32 geometry{};
         u32 modeHigh{}, modeLow{};
+        u8 blendAlpha{};
+        Address colorTarget{}, depthTarget{};
+        Rectangle rect{};
+        citrogx::n64::ModelStack<> model;
         bool ownMode{};
         u32 combineHigh{}, combineLow{};
         bool textured{};
@@ -154,15 +199,18 @@ private:
         std::array<Tile, 8> tiles{};
         std::map<u16, Load> memory;
         Load source{};
-        // RGBA5551 TLUT banks. CI4 selects one bank, CI8 spans all 16.
-        std::array<Address, 16> palettes{};
+        // A later block can overwrite part of an earlier upload. Track
+        // valid bytes separately from color table entries.
+        std::array<u8, 4096> texels{};
+        std::bitset<4096> initialized;
+        std::array<Address, 256> palette{};
         u8 primitive[4]{}, environment[4]{}, fog[4]{};
         bool ownPrimitive{}, ownEnvironment{}, ownFog{}, ownFogRange{};
         s16 fogScale{}, fogStart{};
         SourceLight lights[8]{};
         bool ownLight[8]{};
         unsigned lightCount{1};
-        std::array<Corner, 64> corners{};
+        std::array<Corner, 128> corners{};
     };
     // One budget for a root and all its calls, including tail branches.
     static constexpr unsigned kCommandLimit = 1u << 20;
@@ -174,6 +222,9 @@ private:
     };
     struct List {
         Address from;
+        const TriangleSink* sink{};
+        std::vector<Rectangle>* rectangles{};
+        std::vector<citrogx::Matrix> matrices;
         std::vector<Part> parts;
         std::vector<N64Vertex> vertices;
         std::vector<u16> loose; // Indices for vertices of the program.
@@ -197,17 +248,26 @@ private:
              const ListOptions& o, unsigned depth);
     void triangle(State& s, List& out, std::map<std::array<u8, 16>, u16>& known, const ListOptions& o,
                   unsigned a, unsigned b, unsigned c);
+    std::vector<u32> decodePixels(const u8* pixels, const Address* palette, bool intensityAlpha,
+                                  Format format, Size size, unsigned width, unsigned height,
+                                  unsigned rowBytes) const;
     unsigned materialOf(const State& s, const Corner& corner, const List& out);
     bool samplerOf(const State& s, unsigned tile, const Corner& corner, const List& out, Sampler& to);
     unsigned combinerOf(const State& s, bool grey, bool fogged, const List& out);
     u8 modeOf(const State& s) const;
     State start(const ListOptions& options);
+    void bind(State&, const ListOptions&);
+    static Corner latch(const State& state);
+    void matrix(State& state, List& out, const Command& command, unsigned flags);
+    void modify(State& state, List& out, unsigned index, unsigned field, u32 value);
     void warn(const List& at, const std::string& text);
 
     const Source& source_;
     Microcode code_;
+    RasterPolicy policy_;
+    std::vector<N64Pixel> pixels_;
     std::vector<List> lists_;
-    std::map<std::tuple<Address, bool, u32, Address>, unsigned> listNumbers_;
+    std::map<std::pair<Address, ListOptions>, unsigned> listNumbers_;
     std::vector<N64Material> materials_;
     std::map<std::string, unsigned> materialNumbers_;
     std::vector<N64Combiner> combiners_;
