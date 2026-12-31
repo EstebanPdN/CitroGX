@@ -8,7 +8,14 @@ function(citrogx_lua50 target input)
     get_filename_component(input "${input}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
     set(compiler "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tools/lua50_aot.py")
     set(folder "${CMAKE_CURRENT_BINARY_DIR}/citrogx-lua50/${target}")
-    set(output "${folder}/lua50_generated.inc")
+    set(file "lua50_generated.inc")
+    if(ARGC GREATER 2)
+        set(file "${ARGV2}")
+        if(NOT file MATCHES "^[a-zA-Z0-9_]+[.]inc$")
+            message(FATAL_ERROR "Expected a local .inc filename")
+        endif()
+    endif()
+    set(output "${folder}/${file}")
     add_custom_command(
         OUTPUT "${output}"
         COMMAND "${Python3_EXECUTABLE}" -IB "${compiler}" "${input}" --out "${output}"

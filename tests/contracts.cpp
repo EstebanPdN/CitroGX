@@ -8,6 +8,12 @@
 #include <citrogx/render.hpp>
 
 #include "lua50_contract.hpp"
+#include "lua50_flow.hpp"
+#include "gx_geometry_contract.hpp"
+#include "gx_state_contract.hpp"
+#include "gx_data_contract.hpp"
+#include "gx_context_contract.hpp"
+#include "lua50_host.hpp"
 #include "matrix.hpp"
 #include "record.hpp"
 
@@ -665,6 +671,14 @@ int main() {
     RUN(residentDrawIsAtomic);
     RUN(staticQuadsRespectIndexCapacity);
     RUN(citrogx::test::lua50NativeContract);
+    RUN(citrogx::test::lua50FlowContract);
+    RUN(citrogx::test::gxGeometryContract);
+    RUN(citrogx::test::gxStateContract);
+    RUN(citrogx::test::gxTransformContract);
+    RUN(citrogx::test::gxTextureContract);
+    RUN(citrogx::test::gxTilesContract);
+    RUN(citrogx::test::gxContextContract);
+    RUN(citrogx::test::lua50HostContract);
     RUN(borrowedTailFinishesTheWholeList);
     RUN(finalizeAlignsToSixteenBytes);
     RUN(uniformRowsUseWzyxOrder);
