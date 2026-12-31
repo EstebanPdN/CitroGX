@@ -185,6 +185,25 @@ public:
         draw[8] = first;
         return true;
     }
+    // End a render list after the last draw. A caller that borrows only
+    // the tail of a larger list passes the number of words before data().
+    // An odd prefix cannot end at a packet boundary. Validate the entire
+    // suffix before writing the flush, invalidation and finalization.
+    bool finishDraws(std::size_t prefixWords = 0) {
+        const auto alignment = (prefixWords + size()) & 3;
+        if ((alignment & 1) || !room(8 + alignment)) {
+            return false;
+        }
+        one(reg::PictureFlush, 1);
+        one(reg::PictureInvalidate, 1);
+        one(reg::EarlyDepthClear, 1);
+        one(reg::Finalize, 0x12345678);
+        if (alignment) {
+            one(reg::Finalize, 0x12345678);
+        }
+        return true;
+    }
+
     // Reserve up to four words to align the list length to 16 bytes.
     void finish() {
         one(reg::Finalize, 0x12345678);

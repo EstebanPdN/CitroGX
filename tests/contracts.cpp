@@ -388,6 +388,24 @@ bool drawsRequireTheWholePacket() {
     return true;
 }
 
+bool borrowedTailFinishesTheWholeList() {
+    for (unsigned prefix : {0u, 2u, 4u, 6u}) {
+        std::array<gx::u32, 12> buffer{};
+        const auto length = 8u + (prefix & 2);
+        buffer.fill(0x5a5a5a5a);
+        const auto before = buffer;
+        gx::Words shortList(buffer.data(), buffer.data() + length - 1);
+        CHECK(!shortList.finishDraws(prefix) && shortList.size() == 0 && buffer == before);
+        gx::Words list(buffer.data(), buffer.data() + length);
+        CHECK(!list.finishDraws(prefix + 1) && buffer == before);
+        CHECK(list.finishDraws(prefix) && list.size() == length && !((prefix + list.size()) & 3));
+        CHECK(buffer[1] == 0x000f0111 && buffer[3] == 0x000f0110 && buffer[5] == 0x000f0063);
+        CHECK(buffer[length - 2] == 0x12345678 && buffer[length - 1] == 0x000f0010);
+        CHECK(buffer[length] == 0x5a5a5a5a);
+    }
+    return true;
+}
+
 bool finalizeAlignsToSixteenBytes() {
     for (unsigned prefix : {0u, 2u}) {
         gx::u32 buffer[5]{0, 0, 0, 0, 42};
@@ -605,6 +623,7 @@ int main() {
     RUN(repeatedWritesKeepTheRegister);
     RUN(packedRowsSplitAtSixtyFour);
     RUN(drawsRequireTheWholePacket);
+    RUN(borrowedTailFinishesTheWholeList);
     RUN(finalizeAlignsToSixteenBytes);
     RUN(uniformRowsUseWzyxOrder);
     RUN(fullPaletteMatchesContiguousUpload);
