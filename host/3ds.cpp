@@ -298,6 +298,10 @@ void hidScanInput(void) {
 u32 hidKeysDown(void) {
     return gDown;
 }
+u32 hidKeysHeld(void) {
+    // Each scripted frame supplies all the keys pressed during that scan.
+    return gDown;
+}
 void hidCircleRead(circlePosition* position) {
     *position = {};
 }

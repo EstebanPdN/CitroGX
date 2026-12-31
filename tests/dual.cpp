@@ -1,6 +1,7 @@
 // Paired LCD output, including the edges of the shorter, rotated target.
 #include <citrogx/hand.hpp>
 #include <citrogx/cadence.hpp>
+#include <citrogx/n64.hpp>
 #include "device.hpp"
 #include "picture.hpp"
 #include <3ds.h>
@@ -186,6 +187,25 @@ int main() {
     gx::device::releaseLinear(marks);
     CHECK(!gx::numbers().lost && !gx::stopped());
     CHECK(host::gpu()->missing().empty() && host::gpu()->broken().empty());
+
+    // Layer cells and the two physical LCDs have separate target lifetimes.
+    CHECK(gx::captureBottom(bottom.data()));
+    const auto displayed = bottom;
+    const auto visible = gx::numbers().pictures;
+    gx::beginStep(1);
+    CHECK(!gx::lowerScreen());
+    gx::keepUpper(); // No effect on a paired session.
+    CHECK(gx::beginLayer(0));
+    CHECK(!gx::selectScreen(Screen::Bottom));
+    gx::picture();
+    CHECK(gx::selectScreen(Screen::Bottom));
+    CHECK(!gx::beginLayer(1));
+    gx::clearColor(0x205080ff);
+    CHECK(gx::endOffscreenStep());
+    gx::finish();
+    CHECK(gx::awaitLatest());
+    CHECK(gx::numbers().pictures == visible);
+    CHECK(gx::captureBottom(bottom.data()) && bottom == displayed);
     gx::stop();
     CHECK(!gx::captureBottom(bottom.data()));
     CHECK(gx::start());
@@ -199,5 +219,30 @@ int main() {
     gx::endStep();
     gx::finish();
     CHECK(gx::captureBottom(bottom.data()) && color(319, 0) == 0);
+    gx::stop();
+
+    // N64 reuses the upper target for a lower RGB565 transfer and has no Sharp plane.
+    CHECK(gx::n64::start());
+    gx::beginStep(1);
+    CHECK(!gx::planeImage() && !gx::planeRows(0, 8));
+    gx::clearColor(0x0000ffff);
+    gx::endStep();
+    gx::finish();
+    CHECK(gx::awaitLatest());
+    const auto initial = gx::numbers().pictures;
+    gx::beginStep(1);
+    CHECK(gx::lowerScreen(0x00ff00ff));
+    CHECK(!gx::endOffscreenStep());
+    gx::upperScreen();
+    gx::keepUpper();
+    gx::endStep();
+    gx::finish();
+    CHECK(gx::awaitLatest() && gx::numbers().pictures == initial);
+    CHECK(gx::lowerPicture() && gx::lowerPicture()[319 * 240 + 239] == 0x07e0);
+    CHECK(host::lcd().at(199, 119)[2] == 255);
+    gx::beginStep(2);
+    gx::dropStep();
+    gx::finish();
+    CHECK(gx::awaitLatest() && !gx::numbers().lost && !gx::stopped());
     gx::stop();
 }

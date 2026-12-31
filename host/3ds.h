@@ -140,6 +140,7 @@ PrintConsole* consoleInit(gfxScreen_t screen, PrintConsole* console); /* Text go
 void gspWaitForVBlank(void);
 void hidScanInput(void);
 u32 hidKeysDown(void);
+u32 hidKeysHeld(void);
 void hidCircleRead(circlePosition* position); /* Always at the middle. */
 bool aptMainLoop(void);                       /* False after the number of calls in hostFrames(). */
 

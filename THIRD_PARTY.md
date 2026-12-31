@@ -24,6 +24,10 @@ Bloom, the corner shade, the software PICA200, the examples and the book are new
 | [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | [SIL Open Font License 1.1](docs/book/fonts/JetBrainsMono-LICENSE.txt) |
 | [STIX Two Math](https://github.com/stipub/stixfonts) | [SIL Open Font License 1.1](docs/book/fonts/STIXTwoMath-LICENSE.txt) |
 
+## Optional GZDoom integration
+
+The [Doom adapter](docs/doom/README.md) reads operation definitions and C++ code from the port's own [GZDoom](https://github.com/ZDoom/gzdoom) checkout. Supply the matching engine source and game files locally. The generated C++ includes contain material from those inputs. Their original licenses and notices continue to apply. Keep the includes, game archive, export and per-package report outside the CitroGX repository. The tests use small synthetic inputs written for this project.
+
 ## Pictures
 
 The CitroGX logo is from EstebanPdN. The examples generate their own shapes and textures. They load no game data.

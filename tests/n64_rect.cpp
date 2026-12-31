@@ -47,13 +47,13 @@ constexpr bool textures() {
 
 static_assert(fills());
 static_assert(textures());
-static_assert(Screen{320, 240}.scissor({-8, 0, 8, 8}).width == 2);
-static_assert(Screen{}.scissor({1280, 0, 1500, 240}).width == 0);
-static_assert(Screen{400, 240, {-160, 0, 1440, 960}}.scissor({0, 0, 1280, 960}).x == 40);
+static_assert(n64::rect::Screen{320, 240}.scissor({-8, 0, 8, 8}).width == 2);
+static_assert(n64::rect::Screen{}.scissor({1280, 0, 1500, 240}).width == 0);
+static_assert(n64::rect::Screen{400, 240, {-160, 0, 1440, 960}}.scissor({0, 0, 1280, 960}).x == 40);
 } // namespace
 
 int main() {
-    constexpr Screen screen{};
+    constexpr n64::rect::Screen screen{};
     for (int x = 0; x <= 1280; ++x) {
         const auto edge = std::int16_t(x);
         const auto left = screen.scissor({0, 0, edge, 960});

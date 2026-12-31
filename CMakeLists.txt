@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(CitroGX VERSION 1.0.0 LANGUAGES C CXX)
+project(CitroGX VERSION 1.1.0 LANGUAGES C CXX)
 
 include(cmake/CitroGXLua50.cmake)
 # Only the tests and the standalone GBA example need a generated fixture.
@@ -45,6 +45,21 @@ function(citrogx_snes_checks)
 endfunction()
 
 option(CITROGX_HOST_TESTS "Build the host tests only" OFF)
+option(CITROGX_DEVICE_TESTS "Build the on-device regression checks" OFF)
+if(CITROGX_HOST_TESTS OR CITROGX_DEVICE_TESTS)
+    find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
+    set(fixture "${CMAKE_CURRENT_BINARY_DIR}/doom-fixture")
+    add_custom_command(
+        OUTPUT "${fixture}/fixture.inc" "${fixture}/lod_zs_native.inc" "${fixture}/lod_acs_native.inc"
+        BYPRODUCTS "${fixture}/doom-coverage.json"
+        COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/doom_fixture.py" "${fixture}"
+        DEPENDS tests/doom_fixture.py tools/doom/compile.py tools/doom/zscript.py tools/doom/acs.py
+        VERBATIM)
+    add_executable(doom_native tests/doom_native.cpp "${fixture}/fixture.inc")
+    target_compile_features(doom_native PRIVATE cxx_std_17)
+    target_include_directories(doom_native PRIVATE include "${fixture}")
+endif()
+
 if(CITROGX_HOST_TESTS)
     enable_testing()
     add_executable(snes_contracts tests/snes.cpp)
@@ -70,7 +85,6 @@ if(CITROGX_HOST_TESTS)
         target_link_libraries(${name} PRIVATE CitroGX::Fast3D)
         add_test(NAME ${name} COMMAND ${name})
     endforeach()
-    find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
     foreach(module IN ITEMS controls geometry program sequence textures)
         add_test(NAME ds_${module} COMMAND "${Python3_EXECUTABLE}" -IB
                  "${CMAKE_CURRENT_SOURCE_DIR}/tests/ds_${module}.py")
@@ -86,6 +100,13 @@ if(CITROGX_HOST_TESTS)
     citrogx_gba_checks(gba_contracts)
     add_test(NAME gba_contracts COMMAND gba_contracts)
     citrogx_snes_checks()
+    add_test(NAME doom_native COMMAND doom_native)
+    add_test(NAME doom_converters COMMAND "${Python3_EXECUTABLE}" -IB
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/doom_converters.py")
+    add_executable(doom_materials tests/doom_materials.cpp)
+    target_compile_features(doom_materials PRIVATE cxx_std_20)
+    target_include_directories(doom_materials PRIVATE include)
+    add_test(NAME doom_materials COMMAND doom_materials)
     add_test(NAME shaders COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/shaders.py")
 
     # The picture tests need picasso from devkitPro to assemble the vertex programs.
@@ -166,6 +187,10 @@ add_library(citrogx STATIC
     "${shader_dir}/scene_paths.inc"
 )
 add_library(CitroGX::CitroGX ALIAS citrogx)
+option(CITROGX_SHORT_QUEUE "Reserve two command lists instead of four" OFF)
+if(CITROGX_SHORT_QUEUE)
+    target_compile_definitions(citrogx PRIVATE CITROGX_SHORT_QUEUE=1)
+endif()
 target_compile_features(citrogx PUBLIC cxx_std_20)
 target_include_directories(citrogx PUBLIC include PRIVATE "${shader_dir}")
 target_compile_options(citrogx PRIVATE -Wall -Wextra
@@ -239,4 +264,12 @@ if(CITROGX_EXAMPLE AND CITROGX_N64_FIXTURE)
     target_include_directories(n64 PRIVATE "${CITROGX_N64_FIXTURE}" "${CMAKE_CURRENT_BINARY_DIR}")
     target_link_libraries(n64 PRIVATE CitroGX::CitroGX)
     ctr_create_3dsx(n64 NOSMDH)
+endif()
+
+if(CITROGX_DEVICE_TESTS)
+    target_link_libraries(doom_native PRIVATE ctru m)
+    ctr_create_3dsx(doom_native NOSMDH)
+    add_executable(offscreen tests/offscreen.cpp)
+    target_link_libraries(offscreen PRIVATE CitroGX::CitroGX)
+    ctr_create_3dsx(offscreen NOSMDH)
 endif()

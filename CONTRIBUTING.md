@@ -30,6 +30,9 @@ python3 -IB tests/examples.py build/tests/host
 | `snes_contracts` | Native operations shared with the Night train 3DS check |
 | `shaders` | The paths through the vertex programs, and programs with a fault |
 | `pictures` | Pixels of pictures from the software PICA200 |
+| `doom_materials` | PICA200 state for the world, sprites and interface |
+| `doom_converters` | Generation, relocation, rejected inputs and the ARM link contract |
+| `doom_native` | Generated branches, matching, delay and resume |
 | `dual` | LCD pairs, scissor edges, color and depth reads, allocation failure and restart |
 | `snes` | Portable checks for tiles, objects, row effects, windows, affine sampling, transfers, audio and fixed overlays |
 | `ds_controls`, `ds_geometry`, `ds_program`, `ds_sequence`, `ds_textures` | Build-time input validation and native output for [DS ports](docs/ds.md) |
@@ -43,6 +46,26 @@ Run `canvas.3dsx` and `gba_native.3dsx` on a 3DS or in Azahar to check the GPU r
 Run `snes.3dsx` and `raster.3dsx` in Azahar for the GPU readbacks. See the [source-port guide](docs/snes.md).
 
 Write a picture test for each fault that a player can see. Remove the correction and check that the test fails. Restore the correction and check that the test passes.
+
+## Check a private pass on 3DS
+
+Configure the 3DS build with `-DCITROGX_DEVICE_TESTS=ON`. Build and open
+`offscreen.3dsx` in Azahar or on the console. With opacity 102, 0 and 255,
+the RGB565 samples over green must be `64C0`, `07E0` and `F800`.
+All three transparent holes must stay green. The visible background stays
+blue. The test also compares the complete LCD captures before and after
+the private step. It checks a small layer at 1× and 2× and checks an
+interface texture across two partial updates. The last line must say PASS.
+
+## Check native Doom scripts
+
+The same device build produces `doom_native.3dsx`. Open it in Azahar.
+Both branches must produce their expected value. A changed jump, a
+changed object and an invalid resume offset must fail. A valid delay must
+resume and terminate. The program prints PASS when all checks succeed.
+Use [the integration guide](docs/doom/README.md) to test a port separately.
+Keep new cases reproducible with synthetic inputs. Leave generated game code
+and local layout files out of a pull request.
 
 ## Examine a change of the pictures
 

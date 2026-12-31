@@ -210,8 +210,8 @@ void Painter::pixels(const Surface& s) {
     set(reg::FaceCulling, p.cull, cull_);
     set(reg::AlphaTest, p.alphaTest, alphaTest_);
     set(reg::DepthColorMask, p.depth, depth_);
-    set(reg::BlendColor, u32(s.blendAlpha) << 24, blendColor_);
     // An opaque draw clears the alpha of the screen. In a silhouette, the shadow reads this alpha.
+    set(reg::BlendColor, s.blendColor ? s.blendColor : u32(s.blendAlpha) << 24, blendColor_);
     set(reg::BlendFunction, cellX_ >= 0 && p.blend == kCover ? kNoBlend : p.blend, blend_);
     set(reg::LogicOperation, p.logic, logic_);
     set(reg::ColorOperation, p.operation, operation_, 7);

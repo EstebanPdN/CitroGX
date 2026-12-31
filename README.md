@@ -256,6 +256,10 @@ target_link_libraries(port PRIVATE CitroGX::CitroGX)
 | [zone.hpp](include/citrogx/zone.hpp), [mist.hpp](include/citrogx/mist.hpp) | Draw light with the stencil bits, and mist in a small target |
 | [audit.hpp](include/citrogx/audit.hpp) | Keep the command lists for an examination |
 
+### Add Doom materials or native scripts
+
+The [Doom integration guide](docs/doom/README.md) covers PICA200 materials and map layers, then shows how to compile a fixed GZDoom package into ARM functions. The [operation inventory](docs/doom/operations.md) lists the ZScript, DECORATE and ACS operations used by the 3DS port. The adapter is optional. Game data and generated bodies stay in the port.
+
 ## The book
 
 <p>
@@ -284,6 +288,8 @@ The book shows how the 3DS draws a picture. It breaks down real frames from two 
 | [examples](examples) | Scene examples, native port modules and pixel checks |
 | [tests](tests) | Tests of the formats, the vertex programs and the pictures |
 | [include/citrogx/ds](include/citrogx/ds) and [src/ds](src/ds) | Native Nintendo DS port modules and 3DS video queue |
+| [tools/doom](tools/doom) | Build-time script conversion and ARM link checks |
+| [include/citrogx/doom](include/citrogx/doom) | Materials, map passes and optional GZDoom hooks |
 | [docs/book](docs/book) | The source of the book |
 
 Read the [contribution guide](CONTRIBUTING.md) before you send a change.

@@ -212,8 +212,10 @@ enum class Factor : std::uint32_t {
     OneMinusSourceAlpha,
     DestinationAlpha,
     OneMinusDestinationAlpha,
-    ConstantAlpha = 12,
-    OneMinusConstantAlpha = 13
+    ConstantColor,
+    OneMinusConstantColor,
+    ConstantAlpha,
+    OneMinusConstantAlpha
 };
 // Front faces wind clockwise. Skip draws with Cull::Both before submission.
 enum class Cull : std::uint32_t { None = 0, Back = 1, Front = 2, Both = 3 };

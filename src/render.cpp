@@ -24,7 +24,12 @@ namespace citrogx {
 namespace {
 
 // Keep the current record, the worker record and its previous pose.
-constexpr unsigned kSteps = 3, kLists = 4;
+constexpr unsigned kSteps = 3;
+#ifdef CITROGX_SHORT_QUEUE
+constexpr unsigned kLists = 2;
+#else
+constexpr unsigned kLists = 4;
+#endif
 std::size_t gStepBytes, gListWords; // The room of one step and of one list.
 constexpr double kTicksPerMs = 268111.856;
 
@@ -131,8 +136,8 @@ void makeTargetQuads(Vertex* corner) {
 
 // Build the shared images, the quad indices and the vertex programs.
 bool makeFixed(bool n64) {
-    constexpr unsigned kImages = 7 + device::kCopies + device::kGlows;
-    constexpr std::size_t kRecords = 512, kRamp = 256 * 8 * 2, kWhite = 8 * 8 * 2,
+    constexpr unsigned kImages = 10 + device::kCopies + device::kGlows;
+    constexpr std::size_t kRecords = 640, kRamp = 256 * 8 * 2, kWhite = 8 * 8 * 2,
                           kIndices = kQuads * 6 * 2;
     static_assert(kImages * sizeof(native::Image) <= kRecords);
     constexpr auto size = kRecords + kRamp + kWhite + kIndices + kTargetQuads * 4 * sizeof(Vertex);
@@ -191,6 +196,10 @@ bool makeFixed(bool n64) {
         image(PixelFormat::RGBA8, 8, 9, device::copyPlace(unsigned(Copy::Sharp)));
     gFixed.copies[unsigned(Copy::Depth)] =
         image(PixelFormat::RGBA8, 8, 9, device::copyPlace(unsigned(Copy::Depth)), false);
+    gFixed.plane = image(PixelFormat::RGBA8, 8, 9, device::copyPlace(unsigned(Copy::Sharp)), false);
+    auto* soft = static_cast<const u8*>(device::copyPlace(unsigned(Copy::Soft)));
+    gFixed.layer[0] = image(PixelFormat::RGBA8, 7, 7, soft, false);
+    gFixed.layer[1] = image(PixelFormat::RGBA8, 7, 7, soft ? soft + 128 * 128 * 4 : nullptr, false);
     gFixed.silhouettes = image(PixelFormat::RGBA4, 8, 9, device::silhouettePlace());
     gFixed.mist = image(PixelFormat::RGBA8, device::kMistX, device::kMistY, device::mistPlace());
     gFixed.color = image(PixelFormat::RGBA8, 8, 9, device::colorPlace());
@@ -294,12 +303,18 @@ void work(void*) {
             u32* memory = gListMemory + picture % kLists * gListWords;
             Words words(memory, memory + gListWords);
             const u64 start = svcGetSystemTick();
-            const bool slowly = gCostPictures;
+            const bool slowly = gCostPictures && !r.offscreen && !r.plane && !r.drawsLower;
             if (slowly) {
                 painter.notes = gNotes =
                     static_cast<const Entry**>(std::calloc(Painter::kNotes, sizeof(Entry*)));
             }
             gCount = painter.paint(r, part + 1 < r.pictures, !part, words);
+            if (r.plane && gCount.parts) {
+                auto& p = gCount.part[0];
+                p.plane = r.plane;
+                p.firstRow = r.firstRow;
+                p.rows = r.rows;
+            }
             if (u32* audit = gAuditMemory.load()) {
                 for (unsigned i = 0; i < gCount.parts; ++i) {
                     auto& p = gCount.part[i];
@@ -326,7 +341,7 @@ void work(void*) {
                 gCostPictures = gCostPictures - 1;
             } else {
                 device::submit(picture, gVideo->loads(), gVideo->loadCount(), gCount.part, gCount.parts,
-                               r.firstQuestion, last ? r.questions : 0, buildMs, !last, !r.keepsUpper);
+                               r.firstQuestion, last ? r.questions : 0, buildMs, !last, !r.keepsUpper && !r.offscreen);
             }
         }
         gBuilt = n + 1;
@@ -616,6 +631,15 @@ void beginStep(unsigned pictures) {
     gInStep = true;
 }
 
+bool endOffscreenStep() {
+    if (!gInStep || record().pictures != 1 || record().drawsLower || record().keepsUpper) {
+        return false;
+    }
+    record().offscreen = true;
+    endStep();
+    return true;
+}
+
 void endStep() {
     if (!gInStep) {
         return;
@@ -625,7 +649,7 @@ void endStep() {
     if (r.keepsUpper) { // One picture for the lower screen, or none.
         r.pictures = r.drawsLower && r.pictures ? 1 : 0;
         gPictures = r.firstPicture + r.pictures;
-    } else if (r.pictures) {
+    } else if (r.pictures && !r.offscreen) {
         gUpperEnd = gPictures;
     }
     gLost += r.lost;
@@ -1262,16 +1286,18 @@ void emptyPicture() {
 void emptyPicture(const std::uint8_t (&rgba)[4]) {
     clearEntry(u32(rgba[0]) << 24 | u32(rgba[1]) << 16 | u32(rgba[2]) << 8 | rgba[3]);
 }
-static void silhouetteEntry(unsigned number) {
+static bool silhouetteEntry(unsigned number) {
     ++gEyes;
     if (auto* e = record().add<SilhouetteEntry>(Kind::Silhouette)) {
         e->number = std::uint8_t(number);
-        gInSilhouette = number < kSilhouettes;
+        gInSilhouette = number != kSilhouettes;
+        return true;
     }
+    return false;
 }
 bool lowerScreen(std::uint32_t rgba) {
     Record& r = record();
-    if (!gInStep || r.drawsLower || device::screen(true).color || !device::lowerBuffers()) {
+    if (!gInStep || gInSilhouette || r.drawsLower || device::screen(true).color || !device::lowerBuffers()) {
         return false;
     }
     ++gEyes;
@@ -1297,6 +1323,43 @@ void keepUpper() {
 const std::uint16_t* lowerPicture() {
     return device::lowerPixels();
 }
+
+std::uint32_t* planeRows(unsigned firstRow, unsigned rows) {
+    if (!gInStep || !gFixed.plane || record().pictures != 1 || record().plane || !rows ||
+        ((firstRow | rows) & 7) || firstRow >= 512 || rows > 512 - firstRow) {
+        return nullptr;
+    }
+    auto* p = static_cast<u8*>(vertexBytes(rows * 1024 + native::kGpuAlign - 32));
+    if (!p) {
+        return nullptr;
+    }
+    p += -reinterpret_cast<std::uintptr_t>(p) & (native::kGpuAlign - 1);
+    record().plane = p;
+    record().firstRow = firstRow;
+    record().rows = rows;
+    return reinterpret_cast<std::uint32_t*>(p);
+}
+
+const native::Image* planeImage() {
+    return gFixed.plane;
+}
+
+bool beginLayer(unsigned slot) {
+    if (!gInStep || gBottom || record().pictures != 1 ||
+        slot > 1 || !gFixed.layer[slot]) {
+        return false;
+    }
+    if (!silhouetteEntry(kLayerCell + slot)) {
+        return false;
+    }
+    flat(kUpright);
+    return true;
+}
+
+const native::Image* layerImage(unsigned slot) {
+    return slot < 2 ? gFixed.layer[slot] : nullptr;
+}
+
 void silhouette(unsigned number) {
     if (gBottom || number >= kSilhouettes || !gFixed.silhouettes) {
         return;
@@ -1412,7 +1475,7 @@ void rewind(void* mark) {
         if (e->kind == Kind::Top || e->kind == Kind::Bottom) {
             gBottom = e->kind == Kind::Bottom;
         } else if (e->kind == Kind::Silhouette) {
-            gInSilhouette = static_cast<const SilhouetteEntry*>(e)->number < kSilhouettes;
+            gInSilhouette = static_cast<const SilhouetteEntry*>(e)->number != kSilhouettes;
         }
     }
 }

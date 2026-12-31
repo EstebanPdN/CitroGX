@@ -186,7 +186,8 @@ void Painter::clear(u32 rgba) {
 
 // Switch between the screen and a cell of the silhouette atlas. Return the last entry consumed.
 const Entry* Painter::silhouette(const SilhouetteEntry& e) {
-    const bool small = e.number < kSilhouettes;
+    const unsigned layer = e.number >= kLayerCell ? e.number - kLayerCell + 1 : 0;
+    const bool small = layer || e.number < kSilhouettes;
     if (small && !first_) { // Reuse silhouettes from the first frame of this step.
         const Entry* last = &e;
         while (last->next && !(last->kind == Kind::Silhouette &&
@@ -198,12 +199,20 @@ const Entry* Painter::silhouette(const SilhouetteEntry& e) {
     if (small && cellX_ < 0) {
         std::copy(window_, window_ + 4, pictureWindow_), pictureScissor_ = scissor_;
     }
-    if (small != (cellX_ >= 0)) {
-        drawTo(small ? device::silhouettes() : device::screen());
+    if (small != (cellX_ >= 0) || layer != layer_) {
+        layer_ = layer;
+        if (layer) {
+            auto target = device::copyTarget(unsigned(Copy::Soft));
+            target.height = kSilhouetteSize;
+            target.color += (layer - 1) * kSilhouetteSize * kSilhouetteSize * 4;
+            drawTo(target);
+        } else {
+            drawTo(small ? device::silhouettes() : device::screen());
+        }
     }
     if (small) {
-        cellX_ = int(e.number & 1) * int(kSilhouetteSize),
-        cellY_ = int(e.number >> 1) * int(kSilhouetteSize);
+        cellX_ = layer ? 0 : int(e.number & 1) * int(kSilhouetteSize);
+        cellY_ = layer ? 0 : int(e.number >> 1) * int(kSilhouetteSize);
         window(0, 0, float(kSilhouetteSize), float(kSilhouetteSize));
         ScissorEntry whole{};
         whole.width = whole.height = kSilhouetteSize;
@@ -351,7 +360,8 @@ void Painter::clip(const ScissorEntry& e) {
     scissor_ = e;
     clipSides();
     if (!e.width) { // Exclude the entire target.
-        const device::Target& t = cellX_ < 0 ? device::screen(bottom_) : device::silhouettes();
+        const device::Target& t = cellX_ < 0 ? device::screen(bottom_)
+            : layer_ ? device::copyTarget(unsigned(Copy::Soft)) : device::silhouettes();
         const u32 none[3]{1, 0, u32(t.height - 1) << 16 | (t.width - 1u)};
         w_->run(reg::ScissorMode, none, 3);
         return;
@@ -475,6 +485,7 @@ Count Painter::paint(const Record& record, bool halfway, bool first, Words& out)
     vertexPart_ = 0;
     ++stamp_;
     used_ = 0;
+    layer_ = 0;
     video_.begin();
     bottom_ = false;
     const bool dual = device::screen(true).color != 0;

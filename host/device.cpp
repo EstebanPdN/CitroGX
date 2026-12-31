@@ -1,3 +1,4 @@
+#include "citrogx/render.hpp"
 // src/device.hpp on a computer. The software PICA200 completes each frame inside submit().
 #include "bottom.hpp"
 #include "picture.hpp"
@@ -189,7 +190,10 @@ void answerAll(unsigned first, unsigned count) {
 }
 
 bool validFrame(const Load* loads, unsigned loadCount, const Part* parts, unsigned count) {
-    return parts && count && count <= kMostParts && loadCount <= kMostLoads && (!loadCount || loads) &&
+    return parts && count &&
+           (!parts[0].plane || (gCopy[unsigned(Copy::Sharp)] && parts[0].rows && parts[0].firstRow < 512 &&
+            parts[0].rows <= 512 - parts[0].firstRow && !((parts[0].firstRow | parts[0].rows) & 7))) &&
+           count <= kMostParts && loadCount <= kMostLoads && (!loadCount || loads) &&
            std::all_of(parts, parts + count,
                        [](const Part& p) { return p.words && p.count && p.count % 4 == 0; });
 }
@@ -350,6 +354,11 @@ void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part*
         sink(picture, i, parts[i].words, parts[i].count);
     }
 
+    if (const auto& p = parts[0]; p.plane) {
+        const u32 size = (p.rows << 16) | 256;
+        const u32 out = gCopies[unsigned(Copy::Sharp)].color + p.firstRow * 1024;
+        gGpu->job({kTransferJob, physical(p.plane), out, size, size, 2, 0, 0});
+    }
     for (unsigned i = 0; i < loadCount; ++i) {
         copyBytes(physical(loads[i].from), loads[i].to, loads[i].bytes);
     }

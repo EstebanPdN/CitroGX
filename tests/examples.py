@@ -31,5 +31,10 @@ with tempfile.TemporaryDirectory() as folder:
             400 * scale, 240 * scale
         ):
             sys.exit(f"{example}: invalid PNG or dimensions")
+        if example == "cube":
+            opaque = picture.read_bytes()
+            run("cube", "2", picture, "1", "BB")
+            if picture.read_bytes() == opaque:
+                sys.exit("B did not enable the shadow blend preview")
         picture.unlink()
         print(f"PASS {example}")

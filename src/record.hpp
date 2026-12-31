@@ -77,6 +77,7 @@ struct ReadEntry : Entry { // A color read or a range of depth columns.
     void* to;
     std::uint16_t first, columns;
 };
+constexpr unsigned kLayerCell = kSilhouettes + 1;
 struct SilhouetteEntry : Entry {
     std::uint8_t number;
 }; // kSilhouettes: back to the picture
@@ -119,6 +120,8 @@ public:
         otherLast_ = &lower;
         lowerClear = 0;
         drawsLower = keepsUpper = isLower_ = false;
+        offscreen = false;
+        plane = nullptr;
     }
     // Records grow from the low end, vertices for the GPU from the high end.
     void* bytes(std::size_t size) {
@@ -185,6 +188,9 @@ public:
     bool drawsLower{}, keepsUpper{};
     unsigned lost{};
     unsigned firstPicture{}, pictures{};
+    bool offscreen{};
+    const void* plane{};
+    unsigned firstRow{}, rows{};
     unsigned firstQuestion{}, questions{}; // About the depth of the finished picture
 
 private:

@@ -54,7 +54,9 @@ struct Surface {
     Marks marks{};
     std::uint8_t mark{};      // Bit index 0 to 7, or the full byte for Marks::Number.
     std::uint16_t reserved{}; // Bit n bypasses the space transform for unit n.
-    std::uint8_t blendAlpha = 0; // Constant alpha for the blend unit. Independent of texture alpha.
+    std::uint8_t blendAlpha = 0; // Used when blendColor is zero, independent of texture alpha.
+    // PICA blend constant in 0xAABBGGRR order. Independent of the alpha test and combiner colors.
+    std::uint32_t blendColor{};
 };
 static_assert(sizeof(Matrix) == 48);
 
@@ -165,7 +167,11 @@ bool stopped(); // True after the device detects a GPU stall.
 // Request zero to two pictures. Zero skips drawing. A pair starts with an intermediate picture.
 // Wait for step storage. If stopped() is true, do not record or submit.
 void beginStep(unsigned pictures = 2);
-void endStep();  // Submit the current step to the worker.
+// Submit a single-picture step without an LCD transfer. Record a readback before this call.
+// Requires one picture and no RGB565 lower pass or keepUpper(). On failure the step stays open.
+// Wait for drawn() before reading the result. Per-draw timing skips offscreen steps.
+bool endOffscreenStep();
+void endStep(); // Submit the current step to the worker.
 void dropStep(); // End the current step without a picture. The LCDs keep theirs.
 void finish();  // Wait for submitted lists to finish or stall. Check stopped() before reuse.
 
@@ -313,6 +319,22 @@ void upperScreen();
 void keepUpper();
 // The last complete picture: 320 columns of 240 RGB565 pixels each, from bottom to top. Can be null.
 const std::uint16_t* lowerPicture();
+
+// Write rows of 256 RGBA8 pixels (0xRRGGBBAA). The transfer unit tiles these
+// into Copy::Sharp before the first draw. Unchanged rows persist. Use one
+// range per single-picture step, both values multiples of eight within 512.
+// Returns null on invalid input, duplicate requests or step storage exhaustion.
+// Do not use Copy::Sharp for other work while retaining this plane.
+std::uint32_t* planeRows(unsigned firstRow, unsigned rows);
+const native::Image* planeImage(); // Nearest filtering. (0,1) is the top left.
+
+// Borrow either half of Copy::Soft as a 128 x 128 nearest-filtered RGBA8 layer.
+// Use slot 0 or 1 in a single-picture step. Call picture() before sampling
+// the completed layer. The top left is (s=0, t=1). Use no depth or stencil.
+// A soft copy replaces both slots. Set a new camera after picture().
+// You can sample one slot while writing the other.
+bool beginLayer(unsigned slot = 0);
+const native::Image* layerImage(unsigned slot = 0);
 
 // Select and clear a 128 x 128 cell by index. Draw without depth in cell coordinates.
 // Both pictures share the cells. Call picture() to restore the viewport and scissor.

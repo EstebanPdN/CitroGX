@@ -17,6 +17,8 @@ struct Fixed {
     u32 entry[2]{};           // Entry points for scene.v.pica and hand.v.pica.
     const native::Image* copies[device::kCopies]{};
     const native::Image* silhouettes{};
+    const native::Image* layer[2]{};
+    const native::Image* plane{};
     const native::Image* mist{};
     // The screen buffers in place: color with filter, color and depth without.
     const native::Image *color{}, *texels{}, *depth{};
@@ -180,6 +182,7 @@ private:
     ScissorEntry scissor_{};
     // The cell origin is relative to the bottom left. A negative x selects the screen.
     int cellX_{-1}, cellY_{};
+    unsigned layer_{};
     float pictureWindow_[4]{}; // Restore the screen viewport after a silhouette pass.
     ScissorEntry pictureScissor_{};
     Cover covers_[device::kCopies + 1]{}; // The last slot holds kOwnPicture.
@@ -213,8 +216,7 @@ private:
     u32 stage_[6][5]{};
     u32 unit_[3][6]{};
     u32 units_{}, bools_{}, buffer_{}, bufferColor_{}, format_{}, entry_{};
-    u32 blendColor_{};
-    u32 alphaTest_{}, operation_{}, blend_{}, logic_{}, depth_{}, cull_{}, marks_{}, markOperation_{};
+    u32 alphaTest_{}, operation_{}, blend_{}, blendColor_{}, logic_{}, depth_{}, cull_{}, marks_{}, markOperation_{};
     u32 access_{};
     float motion_{};
     float bias_{};

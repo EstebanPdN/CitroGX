@@ -48,6 +48,16 @@
 - Add native N64 mesh draws, a PICA200 vertex program, six-stage combiners, state for dynamic draws and version 2 N64 packs. The existing scene file version stays unchanged.
 - Add lower-screen draws, upper-screen retention and cancellation of an open step. Track the latest upper picture independently of lower-only updates.
 - Keep caller geometry in the model cache key. Read only the used bytes in the last row of a cropped tile.
+- Compile a fixed GZDoom package into native functions for ZScript, DECORATE and compact ACS. Check coverage and the linked ARM executable against the [operation inventory](docs/doom/operations.md).
+- Use [Doom materials and map passes](docs/doom/README.md) for masked sprites, fog, HUDs and cell-aligned maps.
+- Exercise native branches, rejected inputs and delayed ACS continuations with synthetic test data.
+
+- Draw into a 128 × 128 RGBA8 layer, then reuse the result at integer scales.
+- Update a range of rows in a 256 × 512 interface texture with the GPU transfer unit.
+- Clamp a backwards clock sample to zero when checking GPU timeouts across cores.
+- Add the optional `CITROGX_SHORT_QUEUE` build setting. Two command lists save 1,280 KiB of linear memory.
+- Submit a single offscreen picture with `endOffscreenStep()` to read a menu without displaying it.
+- Set a blend color or alpha per surface. Rebuild clients for the new `Surface` size. The model file format is unchanged.
 
 ## [1.0](https://github.com/EstebanPdN/CitroGX/releases/tag/v1.0) - 2026-12-28
 

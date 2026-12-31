@@ -1,4 +1,5 @@
 #include "bottom.hpp"
+#include "citrogx/render.hpp"
 
 #include <3ds.h>
 #include <algorithm>
@@ -27,7 +28,7 @@ struct Job {
     u32 words[8];
     u8 events; // Required completion events.
     JobKind kind;
-    bool last; // Final list in this frame.
+    bool last; // Last list or its trailing readback, before LCD presentation.
     unsigned picture;
     unsigned firstQuestion, questions;
     void* read{}; // Destination for CPU reads.
@@ -35,14 +36,14 @@ struct Job {
     const u32* audit{};
     bool intermediate{}, bottom{};
     float buildMs{};
-    bool endsLowerOnly{};
+    bool endsHidden{};
 };
 
 LightLock gLock = 1;
 bool gActive;
 LightEvent gListEvent[unsigned(Waiter::Count)];
 unsigned gRefreshes;
-constexpr unsigned kMostJobs = 2 * kMostParts + kMostLoads + 2; // Of one frame.
+constexpr unsigned kMostJobs = 2 * kMostParts + kMostLoads + 3; // Plane upload and both LCDs.
 Job gJobs[128];
 static_assert(4 * kMostJobs <= std::size(gJobs));
 unsigned gHead, gTail; // Next free slot and current job.
@@ -63,7 +64,7 @@ void *gMistPixels, *gGlowPixels[kGlows];
 void* gLcd[kLcdBuffers];
 void* gLower[2]; // RGB565 buffers of the lower LCD in linear memory.
 std::atomic<int> gLowerDone{-1};
-unsigned gLowerNext, gLowerSwap;
+unsigned gLowerNext;
 u32 gFree; // One bit per free LCD buffer.
 int gPrevious = -1, gShown = -1, gPending = -1, gFilling = -1;
 int gReady[kLcdBuffers];
@@ -107,6 +108,13 @@ unsigned gNoted;
 void note(const char* what, unsigned number) {
     gNotes[gNoted++ % std::size(gNotes)] = {svcGetSystemTick(), what, number};
 }
+
+// An interrupt or waiter can sample a different core just before its clock
+// catches up. Unsigned subtraction would report a multi-year GPU stall.
+constexpr u64 elapsed(u64 now, u64 start) {
+    return now >= start ? now - start : 0;
+}
+static_assert(elapsed(99, 100) == 0 && elapsed(100, 100) == 0 && elapsed(201, 100) == 101);
 
 float milliseconds(u64 ticks) {
     return float(double(ticks) / kTicksPerMs);
@@ -154,8 +162,8 @@ void presentLower() {
     gLowerDone = int(gLowerNext);
     void* const p = gLower[gLowerNext];
     gLowerNext ^= 1;
-    gLowerSwap ^= 1;
-    gspPresentBuffer(GSP_SCREEN_BOTTOM, gLowerSwap, p, p, kScreenHeight * 2, GSP_RGB565_OES | 1 << 8);
+    gBottomSwap ^= 1;
+    gspPresentBuffer(GSP_SCREEN_BOTTOM, gBottomSwap, p, p, kScreenHeight * 2, GSP_RGB565_OES | 1 << 8);
 }
 
 void reportSubmissionError(void (*report)(const char*), Result error) {
@@ -223,7 +231,7 @@ void onInterrupt(void* event) {
         gWaiting &= u8(~bit);
         if (!gWaiting) {
             const Job& j = gJobs[gTail % std::size(gJobs)];
-            const float ms = milliseconds(svcGetSystemTick() - gStarted);
+            const float ms = milliseconds(elapsed(svcGetSystemTick(), gStarted));
             gJobTime = ms;
             switch (j.kind) {
             case JobKind::Copy:
@@ -238,14 +246,6 @@ void onInterrupt(void* event) {
                 break;
             case JobKind::List:
                 gListTime += ms;
-                if (!j.last) {
-                    break;
-                }
-                answerAll(j.firstQuestion, j.questions);
-                gListsDone = j.picture + 1;
-                for (LightEvent& e : gListEvent) {
-                    LightEvent_Signal(&e);
-                }
                 break;
             case JobKind::Transfer:
                 gTransferTime += ms;
@@ -264,7 +264,14 @@ void onInterrupt(void* event) {
                 }
                 break;
             }
-            if (j.endsLowerOnly) {
+            if (j.last) {
+                answerAll(j.firstQuestion, j.questions);
+                gListsDone = j.picture + 1;
+                for (LightEvent& e : gListEvent) {
+                    LightEvent_Signal(&e);
+                }
+            }
+            if (j.endsHidden) {
                 gListTime = gCopyTime = 0;
             }
             ++gTail;
@@ -355,15 +362,14 @@ void reportStall() {
     for (unsigned i = gNoted > std::size(gNotes) ? gNoted - std::size(gNotes) : 0; i < gNoted; ++i) {
         const Note& x = gNotes[i % std::size(gNotes)];
         std::snprintf(line, sizeof line, "  %9.3f ms ago: %s %x\n",
-                      milliseconds(svcGetSystemTick() - x.tick), x.what, x.number);
+                      milliseconds(elapsed(svcGetSystemTick(), x.tick)), x.what, x.number);
         gReport(line);
     }
 }
 
 // Complete the report before either waiter observes the timeout.
 void checkStallLocked() {
-    // In an emulator, the tick of this core can be behind the tick of the core that started the job.
-    if (gStalled || (!gWaiting && !gStarved) || s64(svcGetSystemTick() - gStarted) <= s64(4000 * kTicksPerMs)) {
+    if (gStalled || (!gWaiting && !gStarved) || milliseconds(elapsed(svcGetSystemTick(), gStarted)) <= 4000) {
         return;
     }
     reportStall();
@@ -511,7 +517,7 @@ void stop() {
     }
     bool timedOut = false;
     while (!gStalled && (gTail != gHead || gPending >= 0 || gReadyCount)) {
-        if (milliseconds(svcGetSystemTick() - startTick) > 4000) {
+        if (milliseconds(elapsed(svcGetSystemTick(), startTick)) > 4000) {
             timedOut = true;
             stallLocked();
             break;
@@ -708,6 +714,10 @@ bool validFrame(const Load* loads, unsigned loadCount, const Part* parts, unsign
     if (!parts || !count || count > kMostParts || loadCount > kMostLoads || (loadCount && !loads)) {
         return false;
     }
+    if (parts[0].plane && (!gCopy[unsigned(Copy::Sharp)] || !parts[0].rows || parts[0].firstRow >= 512 ||
+        parts[0].rows > 512 - parts[0].firstRow || ((parts[0].firstRow | parts[0].rows) & 7))) {
+        return false;
+    }
     for (unsigned i = 0; i < count; ++i) {
         const Part& p = parts[i];
         if (!p.words || !p.count || p.count % 4 || p.count > SIZE_MAX / sizeof(u32) - 8) {
@@ -727,7 +737,8 @@ void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part*
         return;
     }
     if (!validFrame(loads, loadCount, parts, count) ||
-        gHead - gTail + (gBottom.color ? 2 : 1) + loadCount + 2 * count > std::size(gJobs)) {
+        gHead - gTail + (shows ? (gBottom.color ? 2 : 1) : 0) + loadCount + 2 * count +
+            unsigned(parts[0].plane != nullptr) > std::size(gJobs)) {
         const auto report = gReport;
         stallLocked();
         LightLock_Unlock(&gLock);
@@ -749,21 +760,34 @@ void submit(unsigned picture, const Load* loads, unsigned loadCount, const Part*
             return;
         }
     }
+    if (const auto& p = parts[0]; p.plane) {
+        const u32 size = (p.rows << 16) | 256;
+        const u32 out = u32(gCopy[unsigned(Copy::Sharp)]) + p.firstRow * 1024;
+        add({{0x01000103, u32(p.plane), out, size, size, 2, 0, 0},
+             1u << GSPGPU_EVENT_PPF, JobKind::Copy, false, picture, 0, 0});
+    }
     for (unsigned i = 0; i < loadCount; ++i) {
         addLoad(picture, loads[i]);
     }
     for (unsigned i = 0; i < count; ++i) {
-        addList(picture, parts[i].words, parts[i].count, i + 1 == count, firstQuestion, questions);
-        gJobs[(gHead - 1) % std::size(gJobs)].audit = parts[i].audit;
+        addList(picture, parts[i].words, parts[i].count, false, 0, 0);
+        Job& list = gJobs[(gHead - 1) % std::size(gJobs)];
+        list.audit = parts[i].audit;
         addCopy(picture, parts[i]);
     }
+    // A retained lower screen can finish with a transfer rather than a command list.
+    // Retire the record only when the last GPU reader has finished.
+    Job& last = gJobs[(gHead - 1) % std::size(gJobs)];
+    last.last = true;
+    last.firstQuestion = firstQuestion;
+    last.questions = questions;
     if (shows) {
         addTransfer(picture);
         Job& transfer = gJobs[(gHead - 1) % std::size(gJobs)];
         transfer.buildMs = buildMs;
         transfer.intermediate = intermediate;
     } else {
-        gJobs[(gHead - 1) % std::size(gJobs)].endsLowerOnly = true;
+        last.endsHidden = true;
     }
     kick();
     LightLock_Unlock(&gLock);

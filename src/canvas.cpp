@@ -188,8 +188,10 @@ void flushRects() {
     if (!c.pending) {
         return;
     }
-    c.w.indexed(osConvertVirtToPhys(c.indices + (c.used - c.pending) * 6) - kBase, c.pending * 6,
-                false);
+    if (!c.w.indexed(osConvertVirtToPhys(c.indices + (c.used - c.pending) * 6) - kBase,
+                     c.pending * 6)) {
+        fail();
+    }
     c.pending = 0;
 }
 } // namespace
@@ -488,7 +490,9 @@ bool cgxCanvasTriangles(const CgxPaint* p, const u16* indices, unsigned count) {
         w.run(reg::AlphaTest, tests, 4);
         std::memcpy(c.tests, tests, sizeof tests);
     }
-    w.indexed(addr - kBase, count, false);
+    if (!w.indexed(addr - kBase, count)) {
+        return fail();
+    }
     c.last = *p;
     c.havePaint = true;
     return true;
