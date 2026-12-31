@@ -1,5 +1,10 @@
 # Changes
 
+## Unreleased
+
+- Add ordered quad lists for a caller-owned GX queue. The new path supports a palette and mask, alpha replacement, stereo replay and two-pass pixel-center sampling. See [Ordered quads](docs/book/quads.md).
+- Add the [postcard](examples/quads/main.cpp) with command bounds checks and LCD readback for both eyes.
+
 ## [1.0](https://github.com/EstebanPdN/CitroGX/releases/tag/v1.0) - 2026-12-28
 
 First public release. This edition replaces the original two-example build of 1.0 (`7ea3240`).

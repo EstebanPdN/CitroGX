@@ -45,7 +45,21 @@ add_custom_command(
     VERBATIM
 )
 
+add_custom_command(
+    OUTPUT "${shader_dir}/quads.inc"
+    BYPRODUCTS "${shader_dir}/quads.shbin"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${shader_dir}"
+    COMMAND "${CTR_PICASSO_EXE}" -o "${shader_dir}/quads.shbin" src/shaders/quads.v.pica
+    COMMAND "${CMAKE_COMMAND}" "-Dinput=${shader_dir}/quads.shbin" "-Doutput=${shader_dir}/quads.inc"
+            -P tools/quad_shader.cmake
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    DEPENDS src/shaders/quads.v.pica tools/quad_shader.cmake
+    VERBATIM
+)
+
 add_library(citrogx STATIC
+    src/quads.cpp
+    "${shader_dir}/quads.inc"
     src/bounds.cpp
     src/device.cpp
     src/geometry.cpp
@@ -76,7 +90,7 @@ if(CITROGX_EXAMPLE)
     )
     target_link_libraries(scenes PUBLIC CitroGX::CitroGX)
     target_compile_options(scenes PRIVATE -Wall -Wextra)
-    foreach(example IN ITEMS triangle cube materials effects)
+    foreach(example IN ITEMS triangle cube materials effects quads)
         add_executable(${example} examples/${example}/main.cpp)
         target_link_libraries(${example} PRIVATE scenes)
         ctr_create_3dsx(${example} NOSMDH)

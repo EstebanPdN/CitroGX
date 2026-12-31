@@ -72,6 +72,10 @@ The PICA200 has no programmable pixel shaders. The book shows how to make each e
 | **Bloom** | The bright pixels go to a small target. Draws with an offset make them wide, and a last draw adds them. | [26](docs/book/26-bloom.md) |
 | **Ambient occlusion** | The depth buffer shows where the corners are. Seven small draws make them darker. | [27](docs/book/27-occlusion.md) |
 
+### Ordered 2D drawing
+
+[QuadList](docs/book/quads.md) writes PICA200 lists for games that supply their own draw order and GX queue. Build [quads](examples/quads/main.cpp) from source to check both views of a postcard in Azahar. The lower screen reports the pixel comparisons.
+
 ## Examples
 
 The examples generate all shapes and textures. You need no game files.

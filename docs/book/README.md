@@ -42,6 +42,8 @@ How a recorded scene becomes a command list and a picture.
 | 19 | [The texture cache](19-texture-cache.md) | Textures come from a file into linear memory, but the GPU reads them faster from VRAM. |
 | 20 | [The software PICA200](20-software-pica.md) | The repository has a PICA200 in 2,000 lines of C++. |
 
+Supplement · [Ordered quads on PICA200](quads.md) covers the direct 2D command writer and stereo replay.
+
 ## Part III. The effects
 
 How six combiner stages make light, water, shadow and glow.

@@ -1,0 +1,20 @@
+; The CPU combines view, LCD rotation and stereo shear in two rows.
+.fvec rowX, rowY
+.constf k(0.0, 1.0, 0.00392156862745, -0.5)
+.in place v0
+.in uv v1
+.in mask v2
+.in tint v3
+.out screen position
+.out colorOut color
+.out imageUV texcoord0.xy
+.out maskUV texcoord1.xy
+.proc main
+    dp4 screen.x, rowX, place
+    dp4 screen.y, rowY, place
+    mov screen.zw, k.xxwy
+    mul colorOut, k.z, tint
+    mov imageUV, uv
+    mov maskUV, mask
+    end
+.end
