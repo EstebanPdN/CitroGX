@@ -231,7 +231,10 @@ int main() {
     CHECK(gx::awaitLatest());
     const auto initial = gx::numbers().pictures;
     gx::beginStep(1);
-    CHECK(gx::lowerScreen(0x00ff00ff));
+    CHECK(gx::lowerScreen());
+    CHECK(!gx::selectScreen(Screen::Top) && !gx::beginLayer(0));
+    CHECK(gx::askDepth(8, 8) == ~0u);
+    gx::clearColor(0x00ff00ff);
     CHECK(!gx::endOffscreenStep());
     gx::upperScreen();
     gx::keepUpper();

@@ -73,7 +73,9 @@ int main() {
     s.marks=Marks::Count;
     CHECK(!shadow::overlay(s,.5f) && s.pixel==original.pixel);
     s.marks=Marks::None;
+    s.blendColor = 0x204080ff;
     CHECK(shadow::overlay(s,.5f));
+    CHECK(!s.blendColor);
     CHECK(s.blendAlpha==128 && s.pixel.alphaTest==original.pixel.alphaTest);
     CHECK(s.pixel.depth==depthWord(Compare::Equal,original.pixel.depth&(kWriteColor|kWriteAlpha)));
     CHECK(s.pixel.blend==0xd0dc0000u);

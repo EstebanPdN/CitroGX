@@ -232,7 +232,7 @@ void draw(const Bank& bank, const N64List& list, const Pose* pose, const N64Stat
 
 void draw(const Bank& bank, const N64Material& material, const Pose* pose, const N64State& state,
           const N64Vertex* vertices, const std::uint16_t* indices, unsigned count, const Image* image) {
-    if (!bank.tables.combiners || !pose || !pose->now || !vertices || !count || count % 3 ||
+    if (!bank.tables.combiners || !bank.tables.combinerCount || !pose || !pose->now || !vertices || !count || count % 3 ||
         (!indices && (count % 6 || count > kMostIndices))) {
         return;
     }
@@ -257,6 +257,10 @@ void Painter::depthBias(float bias) {
 }
 
 void Painter::n64Image(const N64Material& m, const Image* t) {
+    if (t && (t->widthLog2 < 3 || t->widthLog2 > 10 || t->heightLog2 < 3 || t->heightLog2 > 10 ||
+              t->format > PixelFormat::ETC1A4)) {
+        t = nullptr;
+    }
     if (t) {
         static constexpr u32 wrap[4]{0, 2, 3, 0}; // Edge, repeat, mirror
         const u32 smooth = m.flags & N64_POINTS ? 0u : 6u;

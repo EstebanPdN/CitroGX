@@ -159,7 +159,9 @@ inline bool overlay(Surface& near, float weight) {
     p.depth=depthWord(Compare::Equal,p.depth&(kWriteColor|kWriteAlpha));
     const auto f=Factor::ConstantAlpha, g=Factor::OneMinusConstantAlpha;
     p.blend=blendWord(f,g,p.blend==kCover ? Factor::Zero : f,g);
-    near.blendAlpha=std::uint8_t(weight*255+.5f);
+    // A reused surface may carry a Doom blend constant. This pass owns its alpha.
+    near.blendColor = 0;
+    near.blendAlpha = std::uint8_t(weight * 255 + .5f);
     return true;
 }
 } // namespace citrogx::shadow
