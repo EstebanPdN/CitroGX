@@ -32,7 +32,7 @@ while (aptMainLoop() && !gx::stopped()) {
     }
     ...
     const auto now = rotateY(angle);
-    ok = draw(before, now);
+    ok = draw(before, now, hidKeysHeld() & KEY_B);
     gx::endStep();
     ...
     before = now;

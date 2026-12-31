@@ -61,7 +61,7 @@ def header():
     words = (
         outline(70, 336, "NINTENDO 3DS", 18, PURPLE, spacing=2)
         + outline(280, 336, "PICA200", 18, PURPLE, spacing=2)
-        + outline(426, 336, "V1.0", 18, RED, spacing=2)
+        + outline(426, 336, "V1.1", 18, RED, spacing=2)
     )
     x, y = 985, 213
     # The grid ends before it gets to the edges of the card.
@@ -69,7 +69,7 @@ def header():
         card + grid(975, 220, 314, 227, "#b9a6fb", 1.3, 0.5, (x, y)) + logo(45, 82, 0.73) + words
         + stack(x, y, 6, 48, 14)
     )
-    return svg(1280, 440, f'<g clip-path="url(#card)">{body}</g>', "CitroGX Engine 1.0").replace(
+    return svg(1280, 440, f'<g clip-path="url(#card)">{body}</g>', "CitroGX Engine 1.1").replace(
         ' width="1280" height="440" viewBox', ' width="100%" viewBox', 1
     )
 
@@ -88,12 +88,12 @@ def cover():
     )
     return svg(794, 1059, (
         ground(794, 1059) + grid(x, y - 40, 470, 430, "#bfaefa", 1.3, 0.3, (x, y))
-        + logo(42, 44, 0.65) + text(730, 104, "1.0", 27, PURPLE, anchor="end")
+        + logo(42, 44, 0.65) + text(730, 104, "1.1", 27, PURPLE, anchor="end")
         + line([(64, 246), (730, 246)], PURPLE, 1.5)
         + text(61, 326, "Developer manual", 64, INK, "'Inter Display', Inter, sans-serif", 700, more=' letter-spacing="-1.2"')
         + text(64, 372, "Native graphics for Nintendo 3DS", 25, PURPLE, SANS, 500)
         + stack(x, y, 8, 100, 16) + labels + footer
-    ), "CitroGX Engine 1.0. Developer manual")
+    ), "CitroGX Engine 1.1. Developer manual")
 
 
 def ground(width, height, top="#f7f4ff", low="#e6deff"):

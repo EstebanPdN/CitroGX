@@ -6,7 +6,7 @@
 
 **How the Nintendo 3DS draws a picture, and how to get more from it than its age suggests.**
 
-[Download the PDF](https://github.com/EstebanPdN/CitroGX/releases/download/v1.0/CitroGX-Engine-1.0.pdf) · [About this book](00-about.md) · [The repository](../../README.md)
+[Download the 1.0 PDF](https://github.com/EstebanPdN/CitroGX/releases/download/v1.0/CitroGX-Engine-1.0.pdf) · [About this book](00-about.md) · [The repository](../../README.md)
 
 ## Part I. The machine
 
@@ -42,10 +42,6 @@ How a recorded scene becomes a command list and a picture.
 | 19 | [The texture cache](19-texture-cache.md) | Textures come from a file into linear memory, but the GPU reads them faster from VRAM. |
 | 20 | [The software PICA200](20-software-pica.md) | The repository has a PICA200 in 2,000 lines of C++. |
 
-Supplement · [Ordered quads on PICA200](quads.md) covers the direct 2D command writer and stereo replay.
-
-Supplement · [Native SNES operations](snes.md) shows how to draw a scene from source data. The [equivalence index](snes-equivalents.md) lists the chip operations, 44 Super FX destinations and the division of work between the port and CitroGX.
-
 ## Part III. The effects
 
 How six combiner stages make light, water, shadow and glow.
@@ -76,8 +72,6 @@ Real frames, one draw at a time.
 | 35 | [A stronger sun](35-stronger-sun.md) | The Wind Waker port has a second look for the New Nintendo 3DS: the HD mode. |
 | 36 | [Faults and their causes](36-failures.md) | The port of Twilight Princess had 31 faults that a player can see. |
 
-[Doom integration guide](../doom/README.md) · [Native operation inventory](../doom/operations.md)
-
 ## Appendices. Reference
 
 Registers, formats, functions and words.
@@ -88,10 +82,20 @@ Registers, formats, functions and words.
 | B | [Combiner](b-combiner.md) | This appendix gives the bits of the combiner registers, the ten functions as pictures, and stages for operations that the chip does not have. |
 | C | [Formats](c-formats.md) | This appendix gives the bits of each texture, target, vertex and number that the GPU reads. |
 | D | [From GX to PICA200](d-gx-to-pica.md) | GX is the graphics library of the GameCube. |
-| E | [Functions](e-functions.md) | This appendix gives all public functions of version 1.0. |
+| E | [Functions](e-functions.md) | This appendix covers the scene API and paired displays in version 1.1. |
 | F | [Verification](f-verification.md) | This appendix gives the source of the numbers, the error of the software PICA200 in twelve frames, and the tests of version 1.0. |
 | G | [Words](g-words.md) | One word has one meaning in this book. |
 | H | [Sources](h-sources.md) | These are the documents, talks and projects that helped to make this book. |
+
+## Additions in 1.1
+
+[Select a renderer and effects](../techniques.md) · [Validation and measurements](../validation.md) · [Roadmap](../../ROADMAP.md)
+
+Supplement · [Ordered quads on PICA200](quads.md) covers the direct 2D command writer and stereo replay.
+
+Supplement · [Native SNES operations](snes.md) shows how to draw a scene from source data. The [equivalence index](snes-equivalents.md) lists the chip operations, 44 Super FX destinations and the division of work between the port and CitroGX.
+
+[Doom integration guide](../doom/README.md) · [Native operation inventory](../doom/operations.md)
 
 ### Light and shadow helpers
 

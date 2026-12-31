@@ -115,7 +115,7 @@ bool draw(const gx::Matrix& before, const gx::Matrix& now, bool preview) {
 int main() {
     gfxInit(GSP_BGR8_OES, GSP_RGB565_OES, false);
     consoleInit(GFX_BOTTOM, nullptr);
-    std::printf("\x1b[2;2HCitroGX Engine 1.0\x1b[4;2HTextured cube"
+    std::printf("\x1b[2;2HCitroGX Engine 1.1\x1b[4;2HTextured cube"
                 "\x1b[7;2HA      Pause or resume\x1b[8;2HB      Hold for shadow blend\x1b[9;2HSTART  Exit");
     if (!gx::start()) {
         std::printf("\x1b[12;2HRenderer startup failed.");

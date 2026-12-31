@@ -2,7 +2,7 @@
 
 ![Four sheets with lines of code. One word on each sheet is red.](img/open-e.svg)
 
-**This appendix covers version 1.0 and the dual-screen API in the source tree. The headers in `include/citrogx` are the source, and their comments give all rules.**
+**This appendix covers the scene API and paired displays in version 1.1. The headers in `include/citrogx` are the source, and their comments give all rules.**
 
 ## The loop of a game
 

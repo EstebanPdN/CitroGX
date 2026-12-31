@@ -34,7 +34,7 @@ import blocks
 
 HERE = Path(__file__).parent
 ROOT = HERE.parents[1]
-TITLE = "CitroGX Engine 1.0. Developer manual"
+TITLE = "CitroGX Engine 1.1. Developer manual"
 LAST = "z"  # The tag of the last page, after the index.
 MOST_PAGES = 8
 THREE_LINES = 215  # Characters.
@@ -128,7 +128,7 @@ def write_contents(files):
     out = (
         '<p align="center">\n  <img src="../images/book.webp" width="100%" alt="The cover of the book and four pages">\n</p>\n\n'
         "# Developer manual\n\n**How the Nintendo 3DS draws a picture, and how to get more from it than its age suggests.**\n\n"
-        f"[Download the PDF]({PDF}) · [About this book](00-about.md) · [The repository](../../README.md)\n"
+        f"[Download the 1.0 PDF]({PDF}) · [About this book](00-about.md) · [The repository](../../README.md)\n"
     )
     for file in files:
         tag = file.stem.split("-")[0].lstrip("0")
@@ -138,6 +138,7 @@ def write_contents(files):
             summary = re.search(r"^\*\*(.+?)\*\*$", file.read_text(), re.M)[1]
             first = re.match(r".+?[.?](?= [A-Z]|$)", summary)[0]
             out += f"| {tag.upper()} | [{title(file)}]({file.name}) | {first} |\n"
+    out += "\n" + (HERE / "supplements.md").read_text().strip() + "\n"
     out += f"\n[Credits]({files[-1].name})\n"
     (HERE / "README.md").write_text(out)
 
@@ -516,9 +517,14 @@ def places(book):
 def main():
     draft = "--draft" in sys.argv
     names = [a for a in sys.argv[1:] if not a.startswith("--")]
-    output = Path(names[0]) if names else ROOT / "build" / PDF.rsplit("/", 1)[-1]
+    output = Path(names[0]) if names else ROOT / "build" / "CitroGX-Engine-1.1.pdf"
     output.parent.mkdir(exist_ok=True)
     files = sorted(HERE.glob("[0-9][0-9]-*.md")) + sorted(HERE.glob("[a-z]-*.md"))
+    if "--check" in sys.argv:
+        # Parse the whole book and verify all quoted source lines without writing files.
+        document([Chapter(file) for file in files], {}, [])
+        print(f"Checked {len(files)} chapters and appendices")
+        return
     renumber(files)
     navigate(files)
     write_contents(files)

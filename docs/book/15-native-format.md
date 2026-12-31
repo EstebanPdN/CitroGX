@@ -124,13 +124,6 @@ Three functions make all shapes of the scenes: `turnedCurve()` for round bodies,
 
 The textures come from the same method. The function `texture()` calls a function of the program for each texel. Then it makes the smaller levels and writes the tiles in the order of the GPU.
 
-<!-- navigation -->
-
----
-
-[← Materials](14-materials.md) · [Contents](README.md) · [The painter →](16-painter.md)
-
-
 ## Nintendo 64 mesh packs
 
 A build computer can flatten a static display list into indexed triangles. The caller determines part of the input. For example, a triangle with three vertex colors can use the color of its first vertex throughout, or interpolate the three colors. The converter keeps the caller’s geometry flags in the model key so the second conversion cannot reuse the wrong shading.
@@ -144,3 +137,9 @@ The pack can use external C tables or contain all its records. The compiler and 
 Build the importer with the host target `CitroGX::Fast3D`. For static models the converter latches the light and model matrix when it loads each vertex. It emits an index into the pose palette. A collision visitor can consume faces in the original order before graphics batching. Use caller-supplied vertices for geometry that changes during play.
 
 The 3DS target `CitroGX::CitroGX` can draw screen rectangles, sprites and models. It accepts native materials and poses. The [equivalence table](../../tools/n64/EQUIVALENCES.md) maps the source operations to the corresponding build step, native API or port responsibility. The [example](../../examples/n64/main.cpp) uses prepared models on the top LCD and dynamic quads on the lower LCD.
+
+<!-- navigation -->
+
+---
+
+[← Materials](14-materials.md) · [Contents](README.md) · [The painter →](16-painter.md)

@@ -291,12 +291,6 @@ color operations to the public C functions. It also describes which work
 belongs on ARM11, on PICA200 and on the build machine. Use `snes.3dsx`
 to check the nine groups of operations with synthetic inputs.
 
-<!-- navigation -->
-
----
-
-[← Memory](02-memory.md) · [Contents](README.md) · [Vertices →](04-vertices.md)
-
 ## Resident draws and indexed quads
 
 Use [draw.hpp](../../include/citrogx/draw.hpp) if you already own the vertex
@@ -332,3 +326,9 @@ issuing an array draw relative to the old origin. The caller owns the
 stride, attribute layout, buffer lengths, transfer fences and finalizer.
 Keep buffers alive until the last list using them has completed. Do not
 split or recycle a partially written list to recover from a rejected draw.
+
+<!-- navigation -->
+
+---
+
+[← Memory](02-memory.md) · [Contents](README.md) · [Vertices →](04-vertices.md)
