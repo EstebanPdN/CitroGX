@@ -36,7 +36,7 @@ public:
         constexpr Command loose[]{{0xb1000204, 0x00000406}, {0xb8000000, 0}};
         return list == 1 ? square[i] : loose[i];
     }
-    Address resolve(u64 word) const override { return word; }
+    Address resolve(fast3d::u64 word) const override { return word; }
     SourceVertex vertex(Address, unsigned i) const override {
         const bool right = i == 1 || i == 2;
         return {{s16(right ? 1200 : 400), s16(i < 2 ? 100 : 860), 0}, {}, {250, 0, 0, 255}, 0};
