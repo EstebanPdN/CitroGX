@@ -5,7 +5,7 @@
 1. Reproduce the fault with generated data.
 2. Add a test that fails on the current version.
 3. Move the common part of the correction into CitroGX. Keep game formats, paths and special cases in the port.
-4. Run the tests on a computer. Build the four examples for the 3DS.
+4. Run the tests on a computer. Build the six examples for the 3DS.
 5. Examine the draw in the example and in the port.
 6. Update the comment in the public header, the book and the changelog.
 
@@ -25,6 +25,7 @@ python3 -IB tests/examples.py build/tests/host
 
 | Test | What it checks |
 | --- | --- |
+| `gba_contracts` | C11 tests of the [GBA helpers](docs/gba.md) and generated control flow |
 | `contracts` | Memory of a step, matrices, texture formats and register words |
 | `shaders` | The paths through the vertex programs, and programs with a fault |
 | `pictures` | Pixels of pictures from the software PICA200 |
@@ -33,6 +34,8 @@ python3 -IB tests/examples.py build/tests/host
 GitHub runs the test groups, the four host examples and the 3DS build on each push and pull request.
 
 For the ARM11 checks, configure the 3DS build with `-DCITROGX_3DS_CONTRACTS=ON` and build `contracts_3dsx`. Run `contracts.3dsx` and check the final failure count. The 3DS build also exercises the live libctru queue.
+
+Run `canvas.3dsx` and `gba_native.3dsx` on a 3DS or in Azahar to check the GPU readbacks. Record the result of each row on the lower LCD.
 
 Write a picture test for each fault that a player can see. Remove the correction and check that the test fails. Restore the correction and check that the test passes.
 
@@ -69,5 +72,5 @@ build/venv/bin/python docs/book/build.py
 2. Increase `native::kVersion` if an old file cannot load. Give the steps to convert it.
 3. Build from a clean copy. Run the tests, and open each example.
 4. Make a tag of the form `v1.0`. Use a third number for corrections.
-5. Attach the book, the four `.3dsx` files and `SHA256SUMS`.
+5. Attach the book, the six `.3dsx` files and `SHA256SUMS`.
 6. Download the files and compare their checksums before you announce the release.

@@ -2,6 +2,19 @@ cmake_minimum_required(VERSION 3.21)
 project(CitroGX VERSION 1.0.0 LANGUAGES C CXX)
 
 include(cmake/CitroGXLua50.cmake)
+# Only the tests and the standalone GBA example need a generated fixture.
+function(citrogx_gba_checks target)
+    set(fixture "${CMAKE_CURRENT_BINARY_DIR}/gba_flow_fixture.h")
+    add_custom_command(
+        OUTPUT "${fixture}"
+        COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/generate_gba_flow.py"
+                --output "${fixture}"
+        DEPENDS tests/generate_gba_flow.py tools/gba_aot.py
+        VERBATIM)
+    target_sources(${target} PRIVATE "${fixture}")
+    target_include_directories(${target} PRIVATE include tests "${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_options(${target} PRIVATE -Wall -Wextra)
+endfunction()
 
 option(CITROGX_HOST_TESTS "Build the host tests only" OFF)
 if(CITROGX_HOST_TESTS)
@@ -23,6 +36,10 @@ if(CITROGX_HOST_TESTS)
     target_compile_features(lua50_demo PRIVATE cxx_std_20)
     citrogx_lua50(lua50_demo examples/lua50/demo.json)
     add_test(NAME lua50_demo COMMAND lua50_demo)
+    add_executable(gba_contracts tests/gba.c)
+    target_compile_features(gba_contracts PRIVATE c_std_11)
+    citrogx_gba_checks(gba_contracts)
+    add_test(NAME gba_contracts COMMAND gba_contracts)
     add_test(NAME shaders COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/shaders.py")
 
     # The picture tests need picasso from devkitPro to assemble the vertex programs.
@@ -60,7 +77,11 @@ add_custom_command(
 )
 
 add_subdirectory(src/ds)
+ctr_add_shader_library(citrogx_canvas src/shaders/canvas.v.pica)
+dkp_add_embedded_binary_library(citrogx_canvas_bin citrogx_canvas)
+
 add_library(citrogx STATIC
+    src/canvas.cpp
     src/bounds.cpp
     src/device.cpp
     src/geometry.cpp
@@ -78,10 +99,20 @@ target_compile_features(citrogx PUBLIC cxx_std_20)
 target_include_directories(citrogx PUBLIC include PRIVATE "${shader_dir}")
 target_compile_options(citrogx PRIVATE -Wall -Wextra
     "$<$<COMPILE_LANGUAGE:CXX>:-fno-rtti;-fno-strict-aliasing>")
-target_link_libraries(citrogx PUBLIC CitroGX::DS ctru m)
+target_link_libraries(citrogx PUBLIC CitroGX::DS ctru m PRIVATE citrogx_canvas_bin)
 
 option(CITROGX_EXAMPLE "Build the examples" ${PROJECT_IS_TOP_LEVEL})
 if(CITROGX_EXAMPLE)
+    add_executable(canvas examples/canvas/main.cpp)
+    target_link_libraries(canvas PRIVATE CitroGX::CitroGX)
+    target_compile_options(canvas PRIVATE -Wall -Wextra)
+    ctr_create_3dsx(canvas NOSMDH)
+
+    add_executable(gba_native examples/gba/main.cpp)
+    target_link_libraries(gba_native PRIVATE CitroGX::CitroGX)
+    citrogx_gba_checks(gba_native)
+    ctr_create_3dsx(gba_native NOSMDH)
+
     # The larger examples share shapes, textures and scenes.
     add_library(scenes STATIC
         examples/scenes/cave.cpp

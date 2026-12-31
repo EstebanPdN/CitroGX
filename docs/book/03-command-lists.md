@@ -191,6 +191,33 @@ To find these faults, read the list. The engine can give you each list that it s
 citrogx::keepLists(sink, 1); // sink gets the words of the next picture
 ```
 
+## A canvas for indexed 2D draws
+
+A port with a tile atlas can submit its own batches through the [C interface](../../include/citrogx/canvas.h).
+The port decides which tiles and sprites to draw and in which order. The canvas writes PICA200 registers on the calling thread. It owns the GX queue until exit. Run it separately from the scene renderer.
+
+1. Start libctru graphics with RGB565 on both screens. Call `cgxCanvasInit` with a command budget in bytes, at least 4096 and a multiple of 16. Allocate the images once. A render target needs VRAM. Request depth to use D24S8.
+2. Call `cgxCanvasBegin(false)` before changing data that the previous frame used. It waits for the queue. Use `true` only if you also need a VBlank wait.
+3. Call `cgxCanvasTarget`. A clear fills the color buffer with a packed pixel and zeros depth and stencil. For RGBA5551, repeat the 16-bit value in both halves of the fill word. A target switch flushes writes before a later draw samples that image.
+4. Call `cgxCanvasBind` for an atlas and its vertex buffer. Each vertex has three floats in clip space and two signed texture coordinates. The shader multiplies the latter by 1/4096. For a 512-pixel atlas, the center of texel x has integer coordinate 8x + 4. Change the clip-space offset to scroll a batch without changing its vertices.
+5. Set a half-open scissor rectangle from the bottom left. For top-down rows [a, b) in a viewport of height H at y, use [y + H − b, y + H − a). Submit triangles with 16-bit indices. The canvas shares the indexed draw sequence with the scene renderer. It writes at most 64 words per batch after binding. Reserve space for setup, target changes, finalizers and presentation separately.
+6. To use an object as a window, draw it with alpha testing and stencil replacement, with color and depth writes off. Test that bit in subsequent draws. Give a second bit to the previous layer's blend eligibility. Use a masked comparison and keep, replace or invert only that bit. The two masks can overlap on the same pixel.
+7. For an LCD, use a rotated 240 × 400 or 240 × 320 target. `cgxCanvasQuad` takes top-left pixel rectangles. `cgxCanvasPresent` queues a transfer. Omit it for a screen that has not changed. Call `cgxCanvasEnd` even if recording failed. A failed recording discards the frame. Wait before reading results or freeing buffers.
+
+Use linear memory for CPU transfers, vertices and indices. Clean CPU writes before recording. For readback, clean the destination first, call `cgxCanvasWait` after submission, then invalidate the CPU cache before reading. Keep descriptors and buffers alive throughout the frame. A frame accepts up to 64 GX jobs and 1536 canvas quads. Split long frames between independent passes, wait for completion and bind the target again without clearing it. Present only after the last pass.
+
+### Check five-bit color
+
+An integer mixer can truncate a weighted sum where the normalized target rounds it. Two independent factors in `CgxPaint` select source and destination weights. Its optional RGB subtraction biases the source before blending. The combiner clamps at zero, so check the input palette and both ends of the range before using this adjustment. A single bias cannot reproduce arbitrary integer arithmetic.
+
+Build the 3DS example with `cmake --build build-3ds --target canvas_3dsx`. The [example](../../examples/canvas/main.cpp) makes all its inputs in memory and checks 21,504 pixel values. The lower screen reports UV, scissor, stencil, depth, ABGR and blend results. Press A to repeat or START to exit.
+
+## Apply the canvas to a GBA port
+
+The [equivalence guide](../gba.md) connects background tiles, object records, scanline changes and blend registers to native draw calls. It explains how to keep a shared tile until all its layers release it and how to split a picture before the command budget runs out. The [flow guide](../gba-flow.md) covers the CPU side of the port.
+
+Run [GBA native](../../examples/gba/main.cpp) on the console or in Azahar. Check the four quadrants on the top screen and the result rows on the bottom. All 128 × 128 pixels have an independent expected value.
+
 <!-- navigation -->
 
 ---
