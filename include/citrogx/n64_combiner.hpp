@@ -17,6 +17,9 @@ struct CombinerStage {
 // Use one to six stages.
 constexpr N64Combiner combiner(const CombinerStage* stages, unsigned count) {
     constexpr std::uint32_t place[6]{0x0C0, 0x0C8, 0x0D0, 0x0D8, 0x0F0, 0x0F8};
+    if (!stages || !count || count > 6) {
+        return {};
+    }
     N64Combiner c{};
     const auto put = [&](std::uint32_t word) { c.words[c.count++] = word; };
     for (unsigned i = 0; i < 6; ++i) {
