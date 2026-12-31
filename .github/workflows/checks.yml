@@ -20,16 +20,16 @@ jobs:
         run: |
           cmake -S . -B build-host -G Ninja -DCITROGX_HOST_TESTS=ON -DCMAKE_BUILD_TYPE=Release
           # Require the picture target even if CMake cannot find picasso.
-          cmake --build build-host --target contracts pictures triangle cube materials effects
-      - name: Check contracts, vertex programs and pictures
+          cmake --build build-host --target contracts pictures snes triangle cube materials effects
+      - name: Check contracts, SNES operations, vertex programs and pictures
         run: ctest --test-dir build-host --output-on-failure --no-tests=error
       - name: Run the host examples
         run: python3 -IB tests/examples.py build-host/host
-      - name: Build the 3DS library and four examples
+      - name: Build the 3DS library, examples and device tests
         run: |
           cmake -S . -B build-3ds -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/3DS.cmake"
           cmake --build build-3ds
-          for file in libcitrogx.a triangle.3dsx cube.3dsx materials.3dsx effects.3dsx; do
+          for file in libcitrogx.a triangle.3dsx cube.3dsx materials.3dsx effects.3dsx raster.3dsx snes.3dsx; do
             test -s "build-3ds/$file"
           done
