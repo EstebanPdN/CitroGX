@@ -1,5 +1,6 @@
 #pragma once
 #include <citrogx/ds/raster.hpp>
+#include <citrogx/ds/effects.hpp>
 #include <citrogx/ds/uniforms.hpp>
 #include <array>
 
@@ -110,4 +111,35 @@ inline bool checkDsRaster() {
         return false;
     }
     return raster::scissor(w, 0, 0, 0, 0, 0) && w.size() == 190 && data[190] == 42;
+}
+
+inline bool checkDsEffects() {
+    using namespace citrogx::ds::effects;
+    State state{};
+    Deltas batch;
+    batch.buffer0(0x1200, 0x210, 0x30180000);
+    cull(state, 2, &batch);
+    depth_test(state, true, 6, 31, &batch);
+    stencil(state, true, 2, 1, 255, 1, 0, 2, 0, &batch);
+    alpha_test(state, true, 6, 42, &batch);
+    alpha_blend(state, 0, 0, 6, 7, 1, 0, &batch);
+    if (!batch.valid() || batch.count != 20 || state.depthTest != 0x1f61 ||
+        state.stencilMode != 0xff010121 || state.stencilOp != 0x20 || state.alphaTest != 0x2a61 ||
+        state.alphaBlend != 0x01760000 || state.fragOpMode != 0x100 || batch.words[5] != 0x000f0040 ||
+        batch.words[9] != 0x00080126 || batch.words[19] != 0x00070100) {
+        return false;
+    }
+    alpha_blend(state, 0, 0, 1, 0, 1, 0, &batch);
+    if (batch.count != 22 || !batch.valid()) {
+        return false;
+    }
+    batch.buffer0(0, 0, 0);
+    if (batch.valid() || batch.count != 22) {
+        return false;
+    }
+    batch.reset();
+    for (unsigned i = 0; i < 13; ++i) {
+        batch.write(reg_alpha_test, 0);
+    }
+    return !batch.valid() && batch.count == 24;
 }

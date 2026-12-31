@@ -1,5 +1,6 @@
 #pragma once
 #include <citrogx/ds/lighting.hpp>
+#include <citrogx/ds/vertex.hpp>
 
 inline bool checkDsLighting() {
     namespace dl = citrogx::ds::lighting;
@@ -86,4 +87,28 @@ inline bool checkDsLighting() {
     std::array<std::uint16_t, 32> toon{};
     toon[31] = 0x7c1f;
     return dl::colorRows(toon, bank) && bank[31] == dl::Row{31, 0, 31, 0} && !dl::colorRows(toon, bank);
+}
+
+inline bool checkDsVertex() {
+    namespace dl = citrogx::ds::lighting;
+    constexpr dl::Basis identity{4096, 0, 0, 0, 4096, 0, 0, 0, 4096};
+    dl::ToonTable toon{};
+    dl::ShineTable shine{};
+    unsigned seen = 0;
+    auto read = [&](unsigned slot) {
+        seen |= 1u << slot;
+        return dl::transform(identity, {0, 0, -512}, 0x7fff);
+    };
+    const dl::Material material{31, 0, 0, 0, 4, false, false, false};
+    const dl::PreparedVertexLighting shade(identity, material, read, shine, toon);
+    using Color = std::array<std::uint8_t, 4>;
+    if (seen != 4 || shade.colour({0, 0, 511}) != Color{239, 0, 0, 255} ||
+        shade.colour({0, 0, -512}) != Color{0, 0, 0, 255}) {
+        return false;
+    }
+    toon[31] = 0x3e0;
+    const dl::PreparedVertexLighting tint(identity, {0, 0, 0, 31, 0, false, true, false}, read, shine,
+                                          toon);
+    toon.fill(0);
+    return seen == 4 && tint.colour({0, 0, 0}) == Color{0, 255, 0, 255};
 }

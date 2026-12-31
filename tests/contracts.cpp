@@ -647,6 +647,8 @@ int main() {
     RUN(checkDsLighting);
     RUN(checkDsMixer);
     RUN(checkDsRaster);
+    RUN(checkDsVertex);
+    RUN(checkDsEffects);
     RUN(checkDsUniforms);
 #ifdef __3DS__
     RUN(checkDsVideo);
