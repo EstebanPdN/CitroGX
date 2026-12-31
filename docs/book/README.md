@@ -44,6 +44,8 @@ How a recorded scene becomes a command list and a picture.
 
 Supplement · [Ordered quads on PICA200](quads.md) covers the direct 2D command writer and stereo replay.
 
+Supplement · [Native SNES operations](snes.md) shows how to draw a scene from source data. The [equivalence index](snes-equivalents.md) lists the chip operations, 44 Super FX destinations and the division of work between the port and CitroGX.
+
 ## Part III. The effects
 
 How six combiner stages make light, water, shadow and glow.

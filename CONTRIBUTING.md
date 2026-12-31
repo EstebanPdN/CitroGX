@@ -5,7 +5,7 @@
 1. Reproduce the fault with generated data.
 2. Add a test that fails on the current version.
 3. Move the common part of the correction into CitroGX. Keep game formats, paths and special cases in the port.
-4. Run the tests on a computer. Build the four examples for the 3DS.
+4. Run the tests on a computer. Build the six examples for the 3DS.
 5. Examine the draw in the example and in the port.
 6. Update the comment in the public header, the book and the changelog.
 
@@ -26,10 +26,11 @@ python3 -IB tests/examples.py build/tests/host
 | Test | What it checks |
 | --- | --- |
 | `contracts` | Memory of a step, matrices, texture formats and register words |
+| `snes_contracts` | Native operations shared with the Night train 3DS check |
 | `shaders` | The paths through the vertex programs, and programs with a fault |
 | `pictures` | Pixels of pictures from the software PICA200 |
 
-GitHub runs all three test groups, the four host examples and the 3DS build on each push and pull request.
+GitHub runs all four test groups, the four host examples and the 3DS build on each push and pull request.
 
 Write a picture test for each fault that a player can see. Remove the correction and check that the test fails. Restore the correction and check that the test passes.
 

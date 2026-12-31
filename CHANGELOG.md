@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add [optional SNES headers](include/citrogx/snes.hpp) for compiled ports. The [equivalence index](docs/book/snes-equivalents.md) covers 44 Super FX destinations, the video registers used by the port, transfers, timing and audio handoff.
+- Add [Night train](examples/snes/main.cpp), a generated scene with a full stereo LCD comparison, and shared ARM and host contract checks.
+
 - Add ordered quad lists for a caller-owned GX queue. The new path supports a palette and mask, alpha replacement, stereo replay and two-pass pixel-center sampling. See [Ordered quads](docs/book/quads.md).
 - Add the [postcard](examples/quads/main.cpp) with command bounds checks and LCD readback for both eyes.
 
