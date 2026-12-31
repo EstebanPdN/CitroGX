@@ -1,6 +1,7 @@
 // Read back synthetic images before displaying the results on the two LCDs.
 #include <citrogx/canvas.h>
 #include <3ds.h>
+#include "../common/pixel_text.hpp"
 
 namespace {
 constexpr unsigned side = 64;
@@ -159,29 +160,6 @@ void check(bool valid) {
     }
 }
 
-// Five rows of three bits. Keep the status display independent of font assets.
-bool text(float x, float y, float size, const char* s, u32 color) {
-    static constexpr u16 glyphs[] = {
-        025755, 065656, 074447, 065556, 074747, 074744, 074557, 055755, 072227,
-        011157, 055655, 044447, 057555, 075555, 075557, 075744, 075577, 075655,
-        074717, 072222, 055557, 055552, 055575, 055255, 055222, 071247,
-    };
-    for (; *s; ++s, x += 4 * size) {
-        if (*s < 'A' || *s > 'Z') {
-            continue;
-        }
-        const unsigned bits = glyphs[*s - 'A'];
-        for (unsigned i = 0; i < 15; ++i) {
-            if ((bits & (1u << (14 - i))) &&
-                !cgxCanvasQuad(nullptr, {}, {x + (i % 3) * size, y + (i / 3) * size, size, size}, false,
-                               false, color)) {
-                return false;
-            }
-        }
-    }
-    return true;
-}
-
 bool display(bool valid, bool all) {
     if (!cgxCanvasBegin(false)) {
         return false;
@@ -191,15 +169,15 @@ bool display(bool valid, bool all) {
         ok = ok && cgxCanvasQuad(&picture, {0, 0, 128, 128}, {16, 24, 192, 192}, false, false, 0) &&
              cgxCanvasQuad(&converted, {0, 0, 64, 64}, {240, 24, 128, 128}, false, false, 0);
     }
-    ok = ok && text(244, 171, 8, all ? "PASS" : "FAIL", all ? good : bad) &&
+    ok = ok && pixelText(244, 171, 8, all ? "PASS" : "FAIL", all ? good : bad) &&
          cgxCanvasPresent(&top, true) && cgxCanvasTarget(&bottom, true, true, 0x101728ff) &&
-         text(20, 14, 4, "CANVAS", ink);
+         pixelText(20, 14, 4, "CANVAS", ink);
     for (unsigned i = 0; i < Count; ++i) {
         const float y = 44 + i * 27;
-        ok = ok && text(20, y, 4, labels[i], ink) &&
-             text(240, y, 4, pass[i] ? "PASS" : "FAIL", pass[i] ? good : bad);
+        ok = ok && pixelText(20, y, 4, labels[i], ink) &&
+             pixelText(240, y, 4, pass[i] ? "PASS" : "FAIL", pass[i] ? good : bad);
     }
-    ok = ok && text(20, 214, 2, "A RETEST    START EXIT", ink) && cgxCanvasPresent(&bottom, false);
+    ok = ok && pixelText(20, 214, 2, "A RETEST    START EXIT", ink) && cgxCanvasPresent(&bottom, false);
     return cgxCanvasEnd() && ok;
 }
 } // namespace
