@@ -57,6 +57,21 @@ zero alpha. Switch to source-over when drawing this target over the background.
 The target change flushes the previous color buffer and the texture bind
 invalidates cached texels. Depth reads and writes stay disabled.
 
+## Join adjacent strips
+
+Use pixel **boundaries** for the outside edges of a strip. Test coverage at
+the **centers** of its rows. Suppose one strip ends with row 19 and the next
+starts with row 20. Both strips meet at y = 20. Ending one strip at 19 + 9/16
+and starting the other at 20 + 7/16 leaves a 7/8 pixel gap. A readback at
+native pixel centers can miss that gap. At increased internal resolution the
+background shows through as a thin horizontal line.
+
+For a sloping side, evaluate x at both boundaries, half a row beyond the first
+and last centers. Round the vertices to the 1/16 grid. Compare the resulting
+coverage at each row center with the source span. If it differs, shorten the
+strip and repeat. A single row can always use a rectangle with integer edges.
+Keep the mask coordinates continuous across the shared boundary.
+
 ## Replay a view
 
 Set the third position component to disparity in pixels. Set `eye` to -1 and
