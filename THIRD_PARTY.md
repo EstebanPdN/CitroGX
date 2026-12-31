@@ -35,3 +35,12 @@ The CitroGX logo is from EstebanPdN. The examples generate their own shapes and 
 The book and the README show frames from *The Legend of Zelda: Twilight Princess* and *The Legend of Zelda: The Wind Waker*. These games belong to Nintendo. The pictures show how a method operates, and the repository contains no file of the games. Nintendo has no part in this project.
 
 The [MIT license](LICENSE) applies to the code, the text, the diagrams and the scenes of CitroGX. It does not apply to the pictures of the two games, and the parts in the tables keep their own licenses.
+
+## Optional HD renderer
+
+The scene backend in [hd](hd), its shader tools and the generated-data checks in
+[tests/hd](tests/hd) adapt the author's original renderer for the
+[Wind Waker 3D port](https://github.com/EstebanPdN/wind-waker-3d), based on
+`1c36fdb` with the author's subsequent local rendering changes. Only the renderer,
+portable lighting and projection helpers and tests are included. Game logic,
+assets, SDK sources and disc conversion remain with the port.

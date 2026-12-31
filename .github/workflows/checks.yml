@@ -34,9 +34,9 @@ jobs:
             -DCITROGX_N64_FIXTURE="$PWD/build-host" -DCITROGX_RASTER_TEST=ON \
             -DCITROGX_3DS_CONTRACTS=ON -DCITROGX_DEVICE_TESTS=ON
           cmake --build build-3ds
-          test -s build-3ds/libcitrogx.a
+          test -s build-3ds/libcitrogx.a && test -s build-3ds/hd/libcitrogx_hd.a
           for name in triangle cube materials effects dual_screen canvas gba_native raster snes \
-                      quads snes_train n64 contracts lua50_benchmark doom_native offscreen; do
+                      quads snes_train n64 contracts lua50_benchmark doom_native offscreen lighting hd_device; do
             test -s "build-3ds/$name.3dsx"
           done
       - name: Check the native N64 link
